@@ -723,11 +723,11 @@ static void test_random_moves(void) {
 
 /*
  * Game phases: total number of non-pawn pieces (both sides), grouped
- * into buckets of three, mirroring nn_phase_index():
- *   0..2   -> phase 0
- *   3..5   -> phase 1
- *   6..8   -> phase 2
- *   9..12  -> phase 3
+ * into buckets of two, mirroring nn_phase_index():
+ *   0..1   -> phase 0
+ *   2..3   -> phase 1
+ *   ...
+ *   14..15 -> phase 7
  */
 static const char *epd_with_n_nonpawn(int n) {
     int w = (n > 8) ? 8 : n;
@@ -778,8 +778,9 @@ static void test_phase_masks(void) {
         dbase_free_position(p);
     }
 
-    /* Bucket tops (counts 2, 5, 8): the phase itself and the higher
-     * one are both active (training co-trains both heads). */
+    /* Bucket tops (counts 1, 3, 5, 7, 9, 11, 13): the phase itself
+     * and the higher one are both active (training co-trains both
+     * heads). */
     for (int phase = 0; phase < NN_PHASE_COUNT - 1; phase++) {
         Position *p = dbase_create_position_from_epd(
             (char *)epd_with_n_nonpawn(phase * 2 + 1));
@@ -804,7 +805,7 @@ static void test_phase_masks(void) {
  * tolerance of the final two divisions.
  * The randomized weights replicate phase 0 onto the other phases,
  * but the phase index is still the discriminating selection step: p0
- * evaluates via phase 0, p3 via phase 3, and an untouched phase (1)
+ * evaluates via phase 0, p7 via phase 7, and an untouched phase (1)
  * must have no effect at all.
  */
 static void test_phase_selection(void) {
@@ -815,44 +816,44 @@ static void test_phase_selection(void) {
     assert(nn_phase_index(p0) == 0);
 
     /* Phase 7: 14 non-pawn pieces. */
-    Position *p3 = dbase_initial_position();
-    assert(nn_phase_index(p3) == 7);
+    Position *p7 = dbase_initial_position();
+    assert(nn_phase_index(p7) == 7);
 
     nn_init_accumulator(p0);
     nn_update_attack_maps(p0);
     nn_validate_weights(p0);
 
-    nn_init_accumulator(p3);
-    nn_update_attack_maps(p3);
-    nn_validate_weights(p3);
+    nn_init_accumulator(p7);
+    nn_update_attack_maps(p7);
+    nn_validate_weights(p7);
 
     /*
      * The pure pipeline (no score hash table) is exercised directly,
      * so stale cached scores cannot mask a wrong phase selection.
      */
     int base0 = nn_compute_score(p0);
-    int base3 = nn_compute_score(p3);
+    int base7 = nn_compute_score(p7);
 
-    /* Phase 3 is perturbed: p3 (phase 3) changes, p0 (phase 0) does not. */
-    output_layer_bias_q[3][0] += delta;
-    assert(nn_compute_score(p3) > base3);
+    /* Phase 7 is perturbed: p7 (phase 7) changes, p0 (phase 0) does not. */
+    output_layer_bias_q[7][0] += delta;
+    assert(nn_compute_score(p7) > base7);
     assert(nn_compute_score(p0) == base0);
-    output_layer_bias_q[3][0] -= delta;
+    output_layer_bias_q[7][0] -= delta;
 
-    /* Phase 0 is perturbed: p0 changes, p3 does not. */
+    /* Phase 0 is perturbed: p0 changes, p7 does not. */
     output_layer_bias_q[0][0] += delta;
     assert(nn_compute_score(p0) > base0);
-    assert(nn_compute_score(p3) == base3);
+    assert(nn_compute_score(p7) == base7);
     output_layer_bias_q[0][0] -= delta;
 
     /* An untouched phase (1) must have no effect on either side. */
     output_layer_bias_q[1][0] += delta;
     assert(nn_compute_score(p0) == base0);
-    assert(nn_compute_score(p3) == base3);
+    assert(nn_compute_score(p7) == base7);
     output_layer_bias_q[1][0] -= delta;
 
     dbase_free_position(p0);
-    dbase_free_position(p3);
+    dbase_free_position(p7);
 }
 
 void test_all_neural_net(void) {

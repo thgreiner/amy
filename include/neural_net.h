@@ -108,9 +108,9 @@ int nn_phase_index(const Position *p);
  * Training-side of the phase contract (amy-training-nnue): the active
  * phase heads of the position as a NN_PHASE_COUNT-element 0/1 mask.
  * nn_phase_index(p) is always active; positions holding the top count
- * of a bucket (total non-pawn pieces 2, 5, 8) additionally activate
- * the higher phase, so training can co-train the two adjacent heads.
- */
+ * of a bucket (total non-pawn pieces 1, 3, 5, 7, 9, 11, 13) additionally
+ * activate the higher phase, so training can co-train the two adjacent
+ * heads. */
 void nn_phase_masks(const Position *p, int32_t masks[NN_PHASE_COUNT]);
 
 /*

@@ -173,8 +173,10 @@ static void test_initial_position(void) {
     assert(row_contains(fw, NN_MAX_PIECE_FEATURES, 20480 + 192 + 59));
     assert(row_contains(fb, NN_MAX_PIECE_FEATURES, 20480 + 192 + 59));
 
-    /* 16 non-pawn pieces: phase 3, only the phase-3 head active. */
-    assert(ph[0] == 0 && ph[1] == 0 && ph[2] == 0 && ph[3] == 1);
+    /* 14 non-pawn pieces: phase 7, only the phase-7 head active. */
+    for (i = 0; i < NN_PHASE_COUNT; i++) {
+        assert(ph[i] == (i == 7));
+    }
 
     free(data);
 }
@@ -279,7 +281,9 @@ static void test_invalid_records(void) {
                        ph) == 0);
     assert(row_count(fw, NN_MAX_PIECE_FEATURES) == 0);
     /* Invalid records carry an all-zero phase row. */
-    assert(ph[0] == 0 && ph[1] == 0 && ph[2] == 0 && ph[3] == 0);
+    for (int k = 0; k < NN_PHASE_COUNT; k++) {
+        assert(ph[k] == 0);
+    }
     free(data);
 
     /* Pawn on rank 8. */
@@ -355,20 +359,13 @@ static void test_mixed_batch(void) {
     assert(row_count(fw + 2 * NN_MAX_PIECE_FEATURES, NN_MAX_PIECE_FEATURES) ==
            1);
 
-    /* Phase masks: 16 non-pawn pieces -> phase 3 only; invalid record
+    /* Phase masks: 14 non-pawn pieces -> phase 7 only; invalid record
      * -> all zero; kings only -> phase 0 only. */
-    assert(phase[0 * NN_PHASE_COUNT + 3] == 1 &&
-           phase[0 * NN_PHASE_COUNT + 0] == 0 &&
-           phase[0 * NN_PHASE_COUNT + 1] == 0 &&
-           phase[0 * NN_PHASE_COUNT + 2] == 0);
-    assert(phase[1 * NN_PHASE_COUNT + 0] == 0 &&
-           phase[1 * NN_PHASE_COUNT + 1] == 0 &&
-           phase[1 * NN_PHASE_COUNT + 2] == 0 &&
-           phase[1 * NN_PHASE_COUNT + 3] == 0);
-    assert(phase[2 * NN_PHASE_COUNT + 0] == 1 &&
-           phase[2 * NN_PHASE_COUNT + 1] == 0 &&
-           phase[2 * NN_PHASE_COUNT + 2] == 0 &&
-           phase[2 * NN_PHASE_COUNT + 3] == 0);
+    for (int k = 0; k < NN_PHASE_COUNT; k++) {
+        assert(phase[0 * NN_PHASE_COUNT + k] == (k == 7));
+        assert(phase[1 * NN_PHASE_COUNT + k] == 0);
+        assert(phase[2 * NN_PHASE_COUNT + k] == (k == 0));
+    }
 
     free(r0);
     free(r1);
@@ -388,18 +385,22 @@ static void test_phase_masks_extraction(void) {
     int32_t valid;
     uint8_t *data;
 
-    /* 2 non-pawn pieces: top of phase 0 -> phases 0 and 1 active. */
+    /* 2 non-pawn pieces: phase 1, only the phase-1 head active. */
     data = make_record("3r1r2/8/8/8/8/8/4K2k/8 w - -", 0);
     assert(extract_one(data, fw, fb, pfw, pfb, afw, afb, &turn, &score, &valid,
                        ph) == 1);
-    assert(ph[0] == 1 && ph[1] == 1 && ph[2] == 0 && ph[3] == 0);
+    for (int k = 0; k < NN_PHASE_COUNT; k++) {
+        assert(ph[k] == (k == 1));
+    }
     free(data);
 
-    /* 5 non-pawn pieces: top of phase 1 -> phases 1 and 2 active. */
+    /* 5 non-pawn pieces: top of phase 2 -> phases 2 and 3 active. */
     data = make_record("3rr3/8/8/8/8/8/2RRR3/K6k w - -", 0);
     assert(extract_one(data, fw, fb, pfw, pfb, afw, afb, &turn, &score, &valid,
                        ph) == 1);
-    assert(ph[0] == 0 && ph[1] == 1 && ph[2] == 1 && ph[3] == 0);
+    for (int k = 0; k < NN_PHASE_COUNT; k++) {
+        assert(ph[k] == (k == 2 || k == 3));
+    }
     free(data);
 }
 
