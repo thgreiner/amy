@@ -267,6 +267,78 @@ int am_compute_attack_indices(const Position *p, int side, int *out, int cap) {
     return (int)n;
 }
 
+/*
+ * The piece on sq was removed - clear the corresponding attack map elements.
+ */
+void am_update_clear_attacks(Position *p, int sq, int type, int turn) {
+    if (type == King)
+        return;
+
+    BitBoard defenders = p->atkFr[sq] & p->mask[turn][0];
+    BitBoard attackers = p->atkFr[sq] & p->mask[!turn][0];
+
+    int mirror = am_side_mirror(p, turn);
+
+    while (defenders) {
+        int from = bitboard_find_set_bit(defenders);
+        defenders &= defenders - 1;
+
+        int defender = TYPE(p->piece[from]);
+        int index = am_index(defender, type, from ^ mirror, sq ^ mirror,
+                             OFFSET_DEFENDER);
+
+        intset_sorted_remove(&p->incremental_attack_map[turn], index);
+    }
+
+    mirror = am_side_mirror(p, OPP(turn));
+
+    while (attackers) {
+        int from = bitboard_find_set_bit(attackers);
+        attackers &= attackers - 1;
+
+        int attacker = TYPE(p->piece[from]);
+        int index = am_index(attacker, type, from ^ mirror, sq ^ mirror, 0);
+
+        intset_sorted_remove(&p->incremental_attack_map[!turn], index);
+    }
+}
+
+/*
+ * The piece on sq was removed - set the corresponding attack map elements.
+ */
+void am_update_add_attacks(Position *p, int sq, int type, int turn) {
+    if (type == King)
+        return;
+
+    BitBoard defenders = p->atkFr[sq] & p->mask[turn][0];
+    BitBoard attackers = p->atkFr[sq] & p->mask[!turn][0];
+
+    int mirror = am_side_mirror(p, turn);
+
+    while (defenders) {
+        int from = bitboard_find_set_bit(defenders);
+        defenders &= defenders - 1;
+
+        int defender = TYPE(p->piece[from]);
+        int index = am_index(defender, type, from ^ mirror, sq ^ mirror,
+                             OFFSET_DEFENDER);
+
+        intset_sorted_add(&p->incremental_attack_map[turn], index);
+    }
+
+    mirror = am_side_mirror(p, OPP(turn));
+
+    while (attackers) {
+        int from = bitboard_find_set_bit(attackers);
+        attackers &= attackers - 1;
+
+        int attacker = TYPE(p->piece[from]);
+        int index = am_index(attacker, type, from ^ mirror, sq ^ mirror, 0);
+
+        intset_sorted_add(&p->incremental_attack_map[!turn], index);
+    }
+}
+
 #define RIGHT_ARROW_UTF8 "\xe2\x86\x92"
 
 /*

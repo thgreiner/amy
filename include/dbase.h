@@ -147,6 +147,7 @@ typedef struct {
     int8_t material_signature[2];
     int16_t accumulator[2][ACCUMULATOR_SIZE];
     IntSetSorted attack_map[2];
+    IntSetSorted incremental_attack_map[2];
     MaxPosState maxpos_state;
 } Position;
 

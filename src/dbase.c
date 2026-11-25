@@ -436,6 +436,8 @@ void dbase_do_move(Position *p, move_t move) {
         dbase_do_castle(p, move);
         p->castle &= ~(CastleMask[p->turn][0] | CastleMask[p->turn][1]);
     } else {
+        am_update_clear_attacks(p, from, tp, p->turn);
+
         /* piece looses its attacks */
         dbase_atk_clr(p, from);
 
@@ -468,6 +470,8 @@ void dbase_do_move(Position *p, move_t move) {
         }
         if (move & M_CAPTURE) {
             int sp = TYPE(p->piece[to]);
+
+            am_update_clear_attacks(p, to, sp, OPP(p->turn));
 
             /* piece looses its attacks */
             dbase_atk_clr(p, to);
@@ -561,6 +565,8 @@ void dbase_do_move(Position *p, move_t move) {
         } else {
             nn_update_weights_for_piece(p, tp, to, p->turn, true);
         }
+
+        am_update_add_attacks(p, to, tp, p->turn);
 
         /* update hashkey */
         p->hkey ^= HashKeys[p->turn][tp][to];

@@ -78,9 +78,8 @@ void nn_export_constants(NnExtractConstants *out);
  * phase (n_records x NN_PHASE_COUNT, int32) carries the per-record
  * active phase-head masks from nn_phase_masks(): always at least the
  * phase of nn_phase_index(); positions at the top of a bucket
- * (counts 1, 3, 5, 7, 9, 11, 13) additionally activate the higher phase.  Invalid
- * records carry an all-zero phase row (like their all -1 feature
- * rows).
+ * (counts 1, 3, 5, 7, 9, 11, 13) additionally activate the higher phase.
+ * Invalid records carry an all-zero phase row (like their all -1 feature rows).
  *
  * Returns the number of valid records (>= 0).
  */
