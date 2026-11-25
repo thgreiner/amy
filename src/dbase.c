@@ -1852,6 +1852,7 @@ static void print_attack_map(Position *p, bool turn, bool attacks) {
 
     IntSetSorted *map = &p->attack_map[turn];
     bool printed = false;
+    int count = 0;
     for (size_t i = 0; i < intset_sorted_count(map); i++) {
         int32_t index = intset_sorted_data(map)[i];
 
@@ -1860,8 +1861,19 @@ static void print_attack_map(Position *p, bool turn, bool attacks) {
 
             char buffer[16];
 
-            if (printed)
-                print(0, ", ");
+            if (printed) {
+                count++;
+                /* break the line after eight entries so the map lines
+                 * match the width of the board */
+                if (count == 8) {
+                    count = 0;
+                    /* indent so continuation entries line up with the
+                     * first entry after the map label */
+                    print(0, "\n             ");
+                } else {
+                    print(0, ", ");
+                }
+            }
 
             am_attack_index_to_string(p, turn, index, buffer);
 
@@ -1903,14 +1915,6 @@ void dbase_show_position(Position *p) {
             }
         }
         switch (rk) {
-        case 7:
-            print(0, "|   Attack Map: ");
-            print_attack_map(p, Black, true);
-            break;
-        case 6:
-            print(0, "|   Defence Map: ");
-            print_attack_map(p, Black, false);
-            break;
         case 5:
             print(0, "|   Hashkey: %llx\n", p->hkey);
             break;
@@ -1942,14 +1946,6 @@ void dbase_show_position(Position *p) {
             print(0, "|   Index: %d Phase: %d\n", RECOGNIZER_INDEX(p),
                   nn_phase_index(p));
             break;
-        case 1:
-            print(0, "|   Defence Map: ");
-            print_attack_map(p, White, false);
-            break;
-        case 0:
-            print(0, "|   Attack Map: ");
-            print_attack_map(p, White, true);
-            break;
         default:
             print(0, "|\n");
             break;
@@ -1957,6 +1953,25 @@ void dbase_show_position(Position *p) {
         print(0, "        +---+---+---+---+---+---+---+---+\n");
     }
     print(0, "          a   b   c   d   e   f   g   h\n");
+}
+
+/*
+ * print attack and defence maps, with the position in between
+ */
+void dbase_show_attack_maps(Position *p) {
+    /* refresh the stored attack maps before printing them */
+    nn_compute_score(p);
+    print(0, " Attack Map: ");
+    print_attack_map(p, Black, true);
+    print(0, "Defence Map: ");
+    print_attack_map(p, Black, false);
+    print(0, "\n");
+    dbase_show_position(p);
+    print(0, "\n");
+    print(0, " Attack Map: ");
+    print_attack_map(p, White, true);
+    print(0, "Defence Map: ");
+    print_attack_map(p, White, false);
 }
 
 /*

@@ -177,6 +177,7 @@ move_t dbase_parse_san(Position *, char *);
 move_t dbase_parse_san_list(char *, Color, move_t *, int, int *);
 char *dbase_make_epd(Position *);
 void dbase_show_position(Position *);
+void dbase_show_attack_maps(Position *);
 
 Position *dbase_create_position_from_epd(char *);
 Position *dbase_initial_position(void);

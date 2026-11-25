@@ -55,6 +55,7 @@
 
 static void cmd_quit(char *);
 static void cmd_show(char *);
+static void cmd_show_maps(char *);
 static void cmd_show_eco(char *);
 static void cmd_bpd_test(char *);
 static void cmd_test(char *);
@@ -95,6 +96,7 @@ static void cmd_test_score(char *);
 static void cmd_set_search_depth(char *);
 
 static CommandEntry Commands[] = {
+    {"a", &cmd_show_maps, true, false, "display attack/defence maps", NULL},
     {"analyze", &cmd_analyze, false, false, "enter analyze mode (xboard)",
      NULL},
     {"anno", &cmd_annotate, false, false, "annotate a game", NULL},
@@ -214,6 +216,11 @@ static void cmd_quit(char *args) {
 static void cmd_show(char *args) {
     (void)args;
     dbase_show_position(CurrentPosition);
+}
+
+static void cmd_show_maps(char *args) {
+    (void)args;
+    dbase_show_attack_maps(CurrentPosition);
 }
 
 static void cmd_show_eco(char *args) {
