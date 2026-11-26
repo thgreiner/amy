@@ -1,4 +1,4 @@
-from random import Random
+from random import SystemRandom
 
 ADJECTIVES = [
     "busy",
@@ -104,7 +104,7 @@ NOUNS = [
     "zebra",
 ]
 
-rng = Random()
+rng = SystemRandom()
 
 
 def codename():
