@@ -73,6 +73,10 @@ static size_t walk_tree(tree_node_t *node, size_t *buckets,
         phase_buckets[phase + 1] += 1;
     }
 
+    if (phase > 0 && (non_pawn % 2 == 0)) {
+        phase_buckets[phase - 1] += 1;
+    }
+
     size_t node_count = 1;
     node_count += walk_tree(node->left_child, buckets, phase_buckets);
     node_count += walk_tree(node->right_child, buckets, phase_buckets);

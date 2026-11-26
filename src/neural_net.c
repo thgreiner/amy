@@ -782,8 +782,8 @@ int nn_evaluate_position(Position *p) {
 
     nn_update_maxpos(p, score);
 
-    /** Add a bit of fuzz. */
-    if (fuzz_evaluation) {
+    /** Add a bit of fuzz in the early game. */
+    if (fuzz_evaluation && p->ply < 40) {
         score += random_fuzz();
     }
 
@@ -1020,6 +1020,10 @@ void nn_phase_masks(const Position *p, int32_t masks[NN_PHASE_COUNT]) {
      */
     if (phase < NN_PHASE_COUNT - 1 && count % 2 == 1) {
         masks[phase + 1] = 1;
+    }
+
+    if (phase > 0 && count % 2 == 0) {
+        masks[phase - 1] = 1;
     }
 }
 

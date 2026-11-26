@@ -31,14 +31,13 @@
 
 #include "bitboard.h"
 #include "dbase.h"
-#include "init.h"
 #include "intset_sorted.h"
 #include "utils.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 
-#define OFFSET_DEFENDER 28
+#define OFFSET_DEFENDER 24
 
 static int am_index(int attacker, int victim, int from, int to, int offset) {
     int plane = (attacker - 1) * 5 + victim - 2;
@@ -98,14 +97,8 @@ static void am_compute_all_attacks_of_side(const Position *p, int attacker,
         am_compute_attacks(from, Pawn, Knight,
                            p->atkTo[from] & p->mask[defender][Knight], indexes,
                            mirror, offset);
-        am_compute_attacks(from, Pawn, Bishop,
-                           p->atkTo[from] & p->mask[defender][Bishop], indexes,
-                           mirror, offset);
         am_compute_attacks(from, Pawn, Rook,
                            p->atkTo[from] & p->mask[defender][Rook], indexes,
-                           mirror, offset);
-        am_compute_attacks(from, Pawn, Queen,
-                           p->atkTo[from] & p->mask[defender][Queen], indexes,
                            mirror, offset);
     }
 
@@ -115,120 +108,51 @@ static void am_compute_all_attacks_of_side(const Position *p, int attacker,
         int from = bitboard_find_set_bit(attackers);
         attackers &= attackers - 1;
 
-        am_compute_attacks(from, Knight, Pawn,
-                           p->atkTo[from] & p->mask[defender][Pawn], indexes,
-                           mirror, offset);
-        am_compute_attacks(from, Knight, Knight,
-                           p->atkTo[from] & p->mask[defender][Knight], indexes,
-                           mirror, offset);
-        am_compute_attacks(from, Knight, Bishop,
-                           p->atkTo[from] & p->mask[defender][Bishop], indexes,
-                           mirror, offset);
-        am_compute_attacks(from, Knight, Rook,
-                           p->atkTo[from] & p->mask[defender][Rook], indexes,
-                           mirror, offset);
-        am_compute_attacks(from, Knight, Queen,
-                           p->atkTo[from] & p->mask[defender][Queen], indexes,
-                           mirror, offset);
+        for (int tp = Pawn; tp <= Queen; tp++) {
+            am_compute_attacks(from, Knight, tp,
+                               p->atkTo[from] & p->mask[defender][tp], indexes,
+                               mirror, offset);
+        }
     }
 
-    // Bishop attacks - include all bishop attacks to pieces and pawns, exclude
-    // attacks on pawns that already attack the bishop
+    // Bishop attacks - include all attacks to knights, bishops, rooks and pawns
     attackers = p->mask[attacker][Bishop];
     while (attackers) {
         int from = bitboard_find_set_bit(attackers);
         attackers &= attackers - 1;
 
-        // exclude attacks on pawns that already attack the bishop
-        BitBoard excl = ~PawnEPM[!defender][from];
-        am_compute_attacks(from, Bishop, Pawn,
-                           p->atkTo[from] & excl & p->mask[defender][Pawn],
-                           indexes, mirror, offset);
-        am_compute_attacks(from, Bishop, Knight,
-                           p->atkTo[from] & p->mask[defender][Knight], indexes,
-                           mirror, offset);
-        am_compute_attacks(from, Bishop, Bishop,
-                           p->atkTo[from] & p->mask[defender][Bishop], indexes,
-                           mirror, offset);
-        am_compute_attacks(from, Bishop, Rook,
-                           p->atkTo[from] & p->mask[defender][Rook], indexes,
-                           mirror, offset);
-        am_compute_attacks(from, Bishop, Queen,
-                           p->atkTo[from] & p->mask[defender][Queen], indexes,
-                           mirror, offset);
+        for (int tp = Pawn; tp <= Rook; tp++) {
+            am_compute_attacks(from, Bishop, tp,
+                               p->atkTo[from] & p->mask[defender][tp], indexes,
+                               mirror, offset);
+        }
     }
 
-    // Rook attacks - include all rook attacks to pieces and pawns
+    // Rook attacks - include all attacks to pieces and pawns
     attackers = p->mask[attacker][Rook];
     while (attackers) {
         int from = bitboard_find_set_bit(attackers);
         attackers &= attackers - 1;
 
-        am_compute_attacks(from, Rook, Pawn,
-                           p->atkTo[from] & p->mask[defender][Pawn], indexes,
-                           mirror, offset);
-        am_compute_attacks(from, Rook, Knight,
-                           p->atkTo[from] & p->mask[defender][Knight], indexes,
-                           mirror, offset);
-        am_compute_attacks(from, Rook, Bishop,
-                           p->atkTo[from] & p->mask[defender][Bishop], indexes,
-                           mirror, offset);
-        am_compute_attacks(from, Rook, Rook,
-                           p->atkTo[from] & p->mask[defender][Rook], indexes,
-                           mirror, offset);
-        am_compute_attacks(from, Rook, Queen,
-                           p->atkTo[from] & p->mask[defender][Queen], indexes,
-                           mirror, offset);
+        for (int tp = Pawn; tp <= Rook; tp++) {
+            am_compute_attacks(from, Rook, tp,
+                               p->atkTo[from] & p->mask[defender][tp], indexes,
+                               mirror, offset);
+        }
     }
 
-    // Queen attacks - include all queen attacks to pieces and pawns, exclude
-    // those where the pawn, bishop or rook already attack the queen
+    // Queen attacks - include all attacks to pieces and pawns
     attackers = p->mask[attacker][Queen];
     while (attackers) {
         int from = bitboard_find_set_bit(attackers);
         attackers &= attackers - 1;
 
-        // exclude attacks on pawns that already attack the queen
-        BitBoard excl = ~PawnEPM[!defender][from];
-        am_compute_attacks(from, Queen, Pawn,
-                           p->atkTo[from] & excl & p->mask[defender][Pawn],
-                           indexes, mirror, offset);
-        am_compute_attacks(from, Queen, Knight,
-                           p->atkTo[from] & p->mask[defender][Knight], indexes,
-                           mirror, offset);
-        // Only include queen attacks on bishops via rook moves
-        am_compute_attacks(from, Queen, Bishop,
-                           p->atkTo[from] & RookEPM[from] &
-                               p->mask[defender][Bishop],
-                           indexes, mirror, offset);
-        // Only include queen attacks on rooks via bishop moves
-        am_compute_attacks(from, Queen, Rook,
-                           p->atkTo[from] & BishopEPM[from] &
-                               p->mask[defender][Rook],
-                           indexes, mirror, offset);
-        am_compute_attacks(from, Queen, Queen,
-                           p->atkTo[from] & p->mask[defender][Queen], indexes,
-                           mirror, offset);
+        for (int tp = Pawn; tp <= Queen; tp++) {
+            am_compute_attacks(from, Queen, tp,
+                               p->atkTo[from] & p->mask[defender][tp], indexes,
+                               mirror, offset);
+        }
     }
-
-    int from = bitboard_find_set_bit(p->mask[attacker][King]);
-
-    am_compute_attacks(from, King, Pawn,
-                       p->atkTo[from] & p->mask[defender][Pawn], indexes,
-                       mirror, offset);
-    am_compute_attacks(from, King, Knight,
-                       p->atkTo[from] & p->mask[defender][Knight], indexes,
-                       mirror, offset);
-    // Only include king attacks on bishops via rook moves
-    am_compute_attacks(from, King, Bishop,
-                       p->atkTo[from] & RookEPM[from] &
-                           p->mask[defender][Bishop],
-                       indexes, mirror, offset);
-    // Only include king attacks on rooks via bishop moves
-    am_compute_attacks(from, King, Rook,
-                       p->atkTo[from] & BishopEPM[from] &
-                           p->mask[defender][Rook],
-                       indexes, mirror, offset);
 }
 
 void am_compute_attack_maps(const Position *p, IntSetSorted *indexes_w,
