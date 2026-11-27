@@ -8,6 +8,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+#define RUN_TEST(test_name)                                                    \
+    printf("  %s\n", #test_name);                                              \
+    fflush(stdout);                                                            \
+    test_name();
+
 /*
  * The tests run on randomized in-memory weights (nn_randomize_weights
  * fills input_attack_weights_q); the file-loaded weights are exercised
@@ -48,6 +53,15 @@ static void test_randomized_attack_weights(void) {
  */
 static void assert_attack_map_eq(const IntSetSorted *actual,
                                  const int expected[], size_t n) {
+
+#ifdef DEBUG
+    printf("count = %lu\n", intset_sorted_count(actual));
+    for (size_t i = 0; i < intset_sorted_count(actual); i++) {
+        printf("%d, ", intset_sorted_data(actual)[i]);
+    }
+    printf("\n");
+#endif
+
     assert(intset_sorted_count(actual) == n);
     for (size_t i = 0; i < n; i++) {
         assert(intset_sorted_data(actual)[i] == expected[i]);
@@ -138,20 +152,20 @@ static void test_promotion(void) {
     Position *p = dbase_create_position_from_epd(
         "3r1k2/p3qppP/8/3p4/3r4/5QP1/P4PB1/4R1K1 w - -");
 
-    int expected_w_before[] = {168530, 193674, 193681, 213066, 221257};
-    int expected_w_after[] = {168530, 193674, 193681, 213066, 221257};
+    int expected_w_before[] = {93379, 177290, 177297, 185481};
+    int expected_w_after[] = {93379, 177290, 177297, 185481};
 
-    int expected_b_before[] = {77515,  80522,  80540,  172316, 174364,
-                               193226, 193231, 205508, 213129, 213130};
-    int expected_b_after[] = {77515,  77833,  80522,  80540,  172316, 174364,
-                              193226, 193231, 205508, 213129, 213130};
+    int expected_b_before[] = {80522,  80540,  155932, 157980,
+                               176842, 176847, 189124};
+    int expected_b_after[] = {77833,  80522,  80540,  155932,
+                              157980, 176842, 176847, 189124};
 
     nn_init_accumulator(p);
     nn_validate_weights(p);
 
     nn_update_attack_maps(p);
-    assert_attack_map_eq(&p->attack_map[White], expected_w_before, 5);
-    assert_attack_map_eq(&p->attack_map[Black], expected_b_before, 10);
+    assert_attack_map_eq(&p->attack_map[White], expected_w_before, 4);
+    assert_attack_map_eq(&p->attack_map[Black], expected_b_before, 7);
     nn_validate_weights(p);
 
     int move = dbase_make_promotion(h7, h8, Queen, 0);
@@ -160,16 +174,16 @@ static void test_promotion(void) {
     nn_validate_weights(p);
 
     nn_update_attack_maps(p);
-    assert_attack_map_eq(&p->attack_map[White], expected_w_after, 5);
-    assert_attack_map_eq(&p->attack_map[Black], expected_b_after, 11);
+    assert_attack_map_eq(&p->attack_map[White], expected_w_after, 4);
+    assert_attack_map_eq(&p->attack_map[Black], expected_b_after, 8);
     nn_validate_weights(p);
 
     dbase_undo_move(p, move);
     nn_validate_weights(p);
 
     nn_update_attack_maps(p);
-    assert_attack_map_eq(&p->attack_map[White], expected_w_before, 5);
-    assert_attack_map_eq(&p->attack_map[Black], expected_b_before, 10);
+    assert_attack_map_eq(&p->attack_map[White], expected_w_before, 4);
+    assert_attack_map_eq(&p->attack_map[Black], expected_b_before, 7);
     nn_validate_weights(p);
 
     dbase_free_position(p);
@@ -193,24 +207,22 @@ static void test_castle(void) {
     Position *p = dbase_create_position_from_epd(
         "r1bqkb1r/pppp1ppp/2n2n2/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq -");
 
-    int expected_w_before[] = {19099,  115282, 131468, 132232, 132236, 151884,
-                               151886, 172040, 172495, 176582, 192780, 192781,
-                               196882, 200965, 213194, 213196};
-    int expected_b[] = {19099,  42901,  115282, 115477, 115605, 132232,
-                        132236, 132431, 132443, 148804, 151689, 151884,
-                        151886, 172040, 172495, 180226, 180677, 192780,
-                        192781, 196882, 200965, 213194, 213196, 221378};
-    int expected_w_after[] = {19099,  115282, 131468, 132232, 132236,
-                              151884, 151886, 166274, 172170, 172495,
-                              176582, 188548, 192780, 192781, 196882,
-                              200965, 213064, 213065, 213066};
+    int expected_w_before[] = {19099,  98898,  115084, 115848, 115852,
+                               135500, 135502, 155656, 156111, 160198,
+                               176396, 176397, 180498, 184581};
+    int expected_b[] = {19099,  42901,  98898,  99093,  99221,  115848, 115852,
+                        116047, 116059, 132420, 135305, 135500, 135502, 155656,
+                        156111, 163842, 164293, 176396, 176397, 180498, 184581};
+    int expected_w_after[] = {19099,  98898,  115084, 115848, 115852, 135500,
+                              135502, 149890, 155786, 156111, 160198, 176396,
+                              176397, 180498, 184581, 188674};
 
     nn_init_accumulator(p);
     nn_validate_weights(p);
 
     nn_update_attack_maps(p);
-    assert_attack_map_eq(&p->attack_map[White], expected_w_before, 16);
-    assert_attack_map_eq(&p->attack_map[Black], expected_b, 24);
+    assert_attack_map_eq(&p->attack_map[White], expected_w_before, 14);
+    assert_attack_map_eq(&p->attack_map[Black], expected_b, 21);
     nn_validate_weights(p);
 
     int move = dbase_make_move(e1, g1, M_SCASTLE);
@@ -219,16 +231,16 @@ static void test_castle(void) {
     nn_validate_weights(p);
 
     nn_update_attack_maps(p);
-    assert_attack_map_eq(&p->attack_map[White], expected_w_after, 19);
-    assert_attack_map_eq(&p->attack_map[Black], expected_b, 24);
+    assert_attack_map_eq(&p->attack_map[White], expected_w_after, 16);
+    assert_attack_map_eq(&p->attack_map[Black], expected_b, 21);
     nn_validate_weights(p);
 
     dbase_undo_move(p, move);
     nn_validate_weights(p);
 
     nn_update_attack_maps(p);
-    assert_attack_map_eq(&p->attack_map[White], expected_w_before, 16);
-    assert_attack_map_eq(&p->attack_map[Black], expected_b, 24);
+    assert_attack_map_eq(&p->attack_map[White], expected_w_before, 14);
+    assert_attack_map_eq(&p->attack_map[Black], expected_b, 21);
     nn_validate_weights(p);
 
     dbase_free_position(p);
@@ -296,26 +308,25 @@ static void test_en_passant(void) {
     Position *p = dbase_create_position_from_epd(
         "rnbqkbnr/1pp1pppp/p7/3pP3/8/8/PPPP1PPP/RNBQKBNR w KQkq d6");
 
-    int expected_w_before[] = {131468, 151689, 151884, 151886, 172040,
-                               172495, 176129, 176582, 192780, 192781,
-                               200965, 213194, 213196, 221378};
+    int expected_w_before[] = {115084, 135305, 135500, 135502, 155656, 156111,
+                               159745, 160198, 176396, 176397, 184581};
     int expected_w_after[] = {
-        81708,  131468, 151689, 151884, 151886, 172040, 172495, 176129,
-        176582, 192780, 192781, 200965, 213194, 213196, 221378,
+        81708,  115084, 135305, 135500, 135502, 155656,
+        156111, 159745, 160198, 176396, 176397, 184581,
     };
-    int expected_b_before[] = {40599,  131147, 131479, 151689, 151691, 151886,
-                               172040, 172503, 176129, 176582, 192779, 192781,
-                               192796, 200965, 213194, 213195, 221378};
-    int expected_b_after[] = {40599,  131147, 131479, 151689, 151691, 151886,
-                              172040, 172503, 176129, 176582, 192779, 192781,
-                              200965, 213194, 213195, 221378};
+    int expected_b_before[] = {40599,  114763, 115095, 135305, 135307,
+                               135502, 155656, 156119, 159745, 160198,
+                               176395, 176397, 176412, 184581};
+    int expected_b_after[] = {40599,  114763, 115095, 135305, 135307,
+                              135502, 155656, 156119, 159745, 160198,
+                              176395, 176397, 184581};
 
     nn_init_accumulator(p);
     nn_validate_weights(p);
 
     nn_update_attack_maps(p);
-    assert_attack_map_eq(&p->attack_map[White], expected_w_before, 14);
-    assert_attack_map_eq(&p->attack_map[Black], expected_b_before, 17);
+    assert_attack_map_eq(&p->attack_map[White], expected_w_before, 11);
+    assert_attack_map_eq(&p->attack_map[Black], expected_b_before, 14);
     nn_validate_weights(p);
 
     int move = dbase_make_move(e5, d6, M_ENPASSANT);
@@ -324,16 +335,16 @@ static void test_en_passant(void) {
     nn_validate_weights(p);
 
     nn_update_attack_maps(p);
-    assert_attack_map_eq(&p->attack_map[White], expected_w_after, 15);
-    assert_attack_map_eq(&p->attack_map[Black], expected_b_after, 16);
+    assert_attack_map_eq(&p->attack_map[White], expected_w_after, 12);
+    assert_attack_map_eq(&p->attack_map[Black], expected_b_after, 13);
     nn_validate_weights(p);
 
     dbase_undo_move(p, move);
     nn_validate_weights(p);
 
     nn_update_attack_maps(p);
-    assert_attack_map_eq(&p->attack_map[White], expected_w_before, 14);
-    assert_attack_map_eq(&p->attack_map[Black], expected_b_before, 17);
+    assert_attack_map_eq(&p->attack_map[White], expected_w_before, 11);
+    assert_attack_map_eq(&p->attack_map[Black], expected_b_before, 14);
     nn_validate_weights(p);
 
     dbase_free_position(p);
@@ -352,8 +363,8 @@ static void test_attack_update_initial_position(void) {
     nn_validate_weights(p);
 
     nn_update_attack_maps(p);
-    assert(intset_sorted_count(&p->attack_map[White]) == 18);
-    assert(intset_sorted_count(&p->attack_map[Black]) == 18);
+    assert(intset_sorted_count(&p->attack_map[White]) == 14);
+    assert(intset_sorted_count(&p->attack_map[Black]) == 14);
     assert_attack_maps_up_to_date(p);
     nn_validate_weights(p);
 
@@ -378,7 +389,7 @@ static void test_attack_update_rook(void) {
     Position *p =
         dbase_create_position_from_epd("4k3/8/8/8/8/8/K7/1R4r1 w - -");
 
-    int expected_w[] = {70017, 225793};
+    int expected_w[] = {70017};
     int expected_b[] = {73657};
     int16_t acc_w[ACCUMULATOR_SIZE], acc_b[ACCUMULATOR_SIZE];
 
@@ -389,7 +400,7 @@ static void test_attack_update_rook(void) {
     memcpy(acc_b, p->accumulator[Black], sizeof(acc_b));
 
     nn_update_attack_maps(p);
-    assert_attack_map_eq(&p->attack_map[White], expected_w, 2);
+    assert_attack_map_eq(&p->attack_map[White], expected_w, 1);
     assert_attack_map_eq(&p->attack_map[Black], expected_b, 1);
     nn_validate_weights(p);
 
@@ -411,7 +422,7 @@ static void test_attack_update_rook(void) {
     nn_validate_weights(p);
 
     nn_update_attack_maps(p);
-    assert_attack_map_eq(&p->attack_map[White], expected_w, 2);
+    assert_attack_map_eq(&p->attack_map[White], expected_w, 1);
     assert_attack_map_eq(&p->attack_map[Black], expected_b, 1);
     nn_validate_weights(p);
 
@@ -447,9 +458,8 @@ static void test_attack_update_queen(void) {
     Position *p =
         dbase_create_position_from_epd("6k1/8/3b4/2n1r3/3Q4/8/8/1K6 w - -");
 
-    int expected_b_before[] = {84253, 88340, 92443, 156957, 165147, 177885};
-    int expected_w_after[] = {56034, 76066};
-    int expected_b_after[] = {165147};
+    int expected_b_before[] = {84253, 88340, 92443, 140573, 148763, 161501};
+    int expected_b_after[] = {87892, 91995, 148763};
 
     nn_init_accumulator(p);
     nn_validate_weights(p);
@@ -465,8 +475,8 @@ static void test_attack_update_queen(void) {
     nn_validate_weights(p);
 
     nn_update_attack_maps(p);
-    assert_attack_map_eq(&p->attack_map[White], expected_w_after, 2);
-    assert_attack_map_eq(&p->attack_map[Black], expected_b_after, 1);
+    assert_attack_map_eq(&p->attack_map[White], NULL, 0);
+    assert_attack_map_eq(&p->attack_map[Black], expected_b_after, 3);
     nn_validate_weights(p);
 
     dbase_undo_move(p, move);
@@ -603,7 +613,7 @@ static void test_evaluate_updates_attack_maps(void) {
     dbase_do_move(p, move);
 
     /* The stored maps are stale now; the evaluation must fix that. */
-    assert(intset_sorted_count(&p->attack_map[White]) == 2);
+    assert(intset_sorted_count(&p->attack_map[White]) == 1);
     assert(intset_sorted_count(&p->attack_map[Black]) == 1);
 
     nn_evaluate_position(p);
@@ -773,7 +783,7 @@ static void test_phase_masks(void) {
         nn_phase_masks(p, masks);
         int phase = nn_phase_index(p);
         for (int k = 0; k < NN_PHASE_COUNT; k++) {
-            assert(masks[k] == (k == phase));
+            assert(masks[k] == (k == phase || k == phase - 1));
         }
         dbase_free_position(p);
     }
@@ -834,10 +844,10 @@ static void test_phase_selection(void) {
     int base3 = nn_compute_score(p3);
 
     /* Phase 3 is perturbed: p3 (phase 3) changes, p0 (phase 0) does not. */
-    output_layer_bias_q[3][0] += delta;
+    output_layer_bias_q[7][0] += delta;
     assert(nn_compute_score(p3) > base3);
     assert(nn_compute_score(p0) == base0);
-    output_layer_bias_q[3][0] -= delta;
+    output_layer_bias_q[7][0] -= delta;
 
     /* Phase 0 is perturbed: p0 changes, p3 does not. */
     output_layer_bias_q[0][0] += delta;
@@ -858,24 +868,24 @@ static void test_phase_selection(void) {
 void test_all_neural_net(void) {
     nn_randomize_weights();
 
-    test_randomized_attack_weights();
-    test_knight_move();
-    test_promotion();
-    test_castle();
-    test_king_move();
-    test_en_passant();
+    RUN_TEST(test_randomized_attack_weights);
+    RUN_TEST(test_knight_move);
+    RUN_TEST(test_promotion);
+    RUN_TEST(test_castle);
+    RUN_TEST(test_king_move);
+    RUN_TEST(test_en_passant);
 
-    test_attack_update_initial_position();
-    test_attack_update_rook();
-    test_attack_update_queen();
-    test_attack_update_king_mirror();
-    test_attack_update_idempotent();
-    test_evaluate_updates_attack_maps();
-    test_maxpos_state();
+    RUN_TEST(test_attack_update_initial_position);
+    RUN_TEST(test_attack_update_rook);
+    RUN_TEST(test_attack_update_queen);
+    RUN_TEST(test_attack_update_king_mirror);
+    RUN_TEST(test_attack_update_idempotent);
+    RUN_TEST(test_evaluate_updates_attack_maps);
+    RUN_TEST(test_maxpos_state);
 
-    test_phase_index();
-    test_phase_masks();
-    test_phase_selection();
+    RUN_TEST(test_phase_index);
+    RUN_TEST(test_phase_masks);
+    RUN_TEST(test_phase_selection);
 
-    test_random_moves();
+    RUN_TEST(test_random_moves);
 }

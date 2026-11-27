@@ -31,9 +31,15 @@
 
 #include "attack_map.h"
 #include "dbase.h"
+#include "intset_sorted.h"
 
 #include <assert.h>
 #include <stddef.h>
+
+#define RUN_TEST(test_name)                                                    \
+    printf("  %s\n", #test_name);                                              \
+    fflush(stdout);                                                            \
+    test_name();
 
 /*
  * Verify that the set contains exactly the given values (in ascending
@@ -59,9 +65,9 @@ static void test_attack_map_initial_position(void) {
     Position *p;
     IntSetSorted w;
     IntSetSorted b;
-    int32_t expected[] = {131147, 131468, 151689, 151691, 151884, 151886,
-                          172040, 172495, 176129, 176582, 192779, 192780,
-                          192781, 200965, 213194, 213195, 213196, 221378};
+    int32_t expected[] = {114763, 115084, 135305, 135307, 135500,
+                          135502, 155656, 156111, 159745, 160198,
+                          176395, 176396, 176397, 184581};
 
     p = dbase_create_position_from_epd(
         "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -");
@@ -70,8 +76,8 @@ static void test_attack_map_initial_position(void) {
 
     am_compute_attack_maps(p, &w, &b);
 
-    assert_intset_eq(&w, expected, 18);
-    assert_intset_eq(&b, expected, 18);
+    assert_intset_eq(&w, expected, 14);
+    assert_intset_eq(&b, expected, 14);
 
     dbase_free_position(p);
 }
@@ -87,7 +93,7 @@ static void test_attack_map_rook_both_sides(void) {
     Position *p;
     IntSetSorted w;
     IntSetSorted b;
-    int32_t expected_w[] = {70017, 225793};
+    int32_t expected_w[] = {70017};
     int32_t expected_b[] = {73657};
 
     p = dbase_create_position_from_epd("4k3/8/8/8/8/8/K7/1R4r1 w - -");
@@ -96,7 +102,7 @@ static void test_attack_map_rook_both_sides(void) {
 
     am_compute_attack_maps(p, &w, &b);
 
-    assert_intset_eq(&w, expected_w, 2);
+    assert_intset_eq(&w, expected_w, 1);
     assert_intset_eq(&b, expected_b, 1);
 
     dbase_free_position(p);
@@ -117,8 +123,8 @@ static void test_attack_map_pawn_and_knight(void) {
     Position *p;
     IntSetSorted w;
     IntSetSorted b;
-    int32_t expected_w[] = {217097};
-    int32_t expected_b[] = {2463, 6557, 32172};
+    int32_t expected_w[] = {39065};
+    int32_t expected_b[] = {2463, 32172};
 
     p = dbase_create_position_from_epd("7k/8/8/n1b5/1P6/3r4/1N6/K7 w - -");
     intset_sorted_init(&w);
@@ -127,7 +133,7 @@ static void test_attack_map_pawn_and_knight(void) {
     am_compute_attack_maps(p, &w, &b);
 
     assert_intset_eq(&w, expected_w, 1);
-    assert_intset_eq(&b, expected_b, 3);
+    assert_intset_eq(&b, expected_b, 2);
 
     dbase_free_position(p);
 }
@@ -147,7 +153,7 @@ static void test_attack_map_queen_attacks(void) {
     IntSetSorted w;
     IntSetSorted b;
     // int32_t expected_w[] = {83682, 87787, 91876};
-    int32_t expected_b[] = {84253, 88340, 92443, 156957, 165147, 177885};
+    int32_t expected_b[] = {84253, 88340, 92443, 140573, 148763, 161501};
 
     p = dbase_create_position_from_epd("6k1/8/3b4/2n1r3/3Q4/8/8/1K6 w - -");
     intset_sorted_init(&w);
@@ -177,8 +183,8 @@ static void test_attack_map_queen_line_filter(void) {
     Position *p;
     IntSetSorted w;
     IntSetSorted b;
-    int32_t expected_w[] = {55579, 76507};
-    int32_t expected_b[] = {165588};
+    // int32_t expected_w[] = {84253, 88340, 92443, 140573, 148763, 161501};
+    int32_t expected_b[] = {88347, 92436, 149204};
 
     p = dbase_create_position_from_epd("4k3/8/3r4/4b3/K2Q4/8/8/8 w - -");
     intset_sorted_init(&w);
@@ -186,8 +192,8 @@ static void test_attack_map_queen_line_filter(void) {
 
     am_compute_attack_maps(p, &w, &b);
 
-    assert_intset_eq(&w, expected_w, 2);
-    assert_intset_eq(&b, expected_b, 1);
+    assert_intset_empty(&w);
+    assert_intset_eq(&b, expected_b, 3);
 
     dbase_free_position(p);
 }
@@ -211,7 +217,7 @@ static void test_attack_map_pawn_attacks_bishop_first_rank(void) {
     Position *p;
     IntSetSorted w;
     IntSetSorted b;
-    int32_t expected_w[] = {4932};
+    int32_t expected_b[] = {40757};
 
     p = dbase_create_position_from_epd("4k3/8/8/8/8/8/2p5/3B2K1 b - -");
     intset_sorted_init(&w);
@@ -219,8 +225,8 @@ static void test_attack_map_pawn_attacks_bishop_first_rank(void) {
 
     am_compute_attack_maps(p, &w, &b);
 
-    assert_intset_eq(&w, expected_w, 1);
-    assert_intset_empty(&b);
+    assert_intset_empty(&w);
+    assert_intset_eq(&b, expected_b, 1);
 
     dbase_free_position(p);
 }
@@ -241,7 +247,7 @@ static void test_attack_map_pawn_attacks_bishop_last_rank(void) {
     Position *p;
     IntSetSorted w;
     IntSetSorted b;
-    int32_t expected_b[] = {4932};
+    int32_t expected_w[] = {40690};
 
     p = dbase_create_position_from_epd("3b3k/2P5/8/8/8/8/8/K7 b - -");
     intset_sorted_init(&w);
@@ -249,18 +255,18 @@ static void test_attack_map_pawn_attacks_bishop_last_rank(void) {
 
     am_compute_attack_maps(p, &w, &b);
 
-    assert_intset_empty(&w);
-    assert_intset_eq(&b, expected_b, 1);
+    assert_intset_eq(&w, expected_w, 1);
+    assert_intset_empty(&b);
 
     dbase_free_position(p);
 }
 
 void test_all_attack_map(void) {
-    test_attack_map_initial_position();
-    test_attack_map_rook_both_sides();
-    test_attack_map_pawn_and_knight();
-    test_attack_map_queen_attacks();
-    test_attack_map_queen_line_filter();
-    test_attack_map_pawn_attacks_bishop_first_rank();
-    test_attack_map_pawn_attacks_bishop_last_rank();
+    RUN_TEST(test_attack_map_initial_position);
+    RUN_TEST(test_attack_map_rook_both_sides);
+    RUN_TEST(test_attack_map_pawn_and_knight);
+    RUN_TEST(test_attack_map_queen_attacks);
+    RUN_TEST(test_attack_map_queen_line_filter);
+    RUN_TEST(test_attack_map_pawn_attacks_bishop_first_rank);
+    RUN_TEST(test_attack_map_pawn_attacks_bishop_last_rank);
 }

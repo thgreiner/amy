@@ -107,7 +107,7 @@ static const int ExtendZugzwang = 12;
  */
 
 static const int ReduceNullMove = 48;
-static const int ReduceNullMoveDeep = 65;
+static const int ReduceNullMoveDeep = 56;
 
 /*
  * Captures and recaptures are extended.
@@ -122,13 +122,16 @@ static const int ResearchWindow = 1500;
  * search tree data
  */
 
-int MaxDepth;
+OPTIONAL_ATOMIC int MaxDepth;
 
-unsigned long RCExt, ChkExt, DiscExt, DblExt, SingExt, PPExt, ZZExt;
+OPTIONAL_ATOMIC unsigned long RCExt, ChkExt, DiscExt, DblExt, SingExt, PPExt,
+    ZZExt;
+OPTIONAL_ATOMIC unsigned long NMTry, NMCut;
 unsigned long HardLimit, SoftLimit, SoftLimit2;
 unsigned long StartTime, WallTimeStart;
 unsigned long CurTime;
 unsigned long FHTime;
+
 bool AbortSearch;
 bool NeedTime = false;
 int PrintOK;
@@ -586,10 +589,9 @@ EXIT:
  */
 static bool is_zugzwang_unlikely(Position *p) {
     return (bitboard_count_bits(p->mask[p->turn][Queen]) > 0) ||
-           (bitboard_count_bits(p->mask[p->turn][Rook]) >= 2) ||
            (bitboard_count_bits(p->mask[p->turn][Knight] |
                                 p->mask[p->turn][Bishop] |
-                                p->mask[p->turn][Rook]) >= 3);
+                                p->mask[p->turn][Rook]) >= 2);
 }
 /*
  * The main search_negascout routine with handles things like
@@ -746,6 +748,8 @@ static int search_negascout(SearchData *sd, int alpha, int beta,
         int next_depth;
         int nms;
 
+        NMTry++;
+
         next_depth = depth - ReduceNullMove;
 
         if (next_depth > 0) {
@@ -769,6 +773,7 @@ static int search_negascout(SearchData *sd, int alpha, int beta,
             goto EXIT;
         if (nms >= beta) {
             if (is_zugzwang_unlikely(p)) {
+                NMCut++;
                 best = nms;
                 goto EXIT;
             } else {
@@ -785,6 +790,7 @@ static int search_negascout(SearchData *sd, int alpha, int beta,
                 }
 
                 if (nms >= beta) {
+                    NMCut++;
                     best = nms;
                     goto EXIT;
                 } else {
@@ -1223,6 +1229,7 @@ static void search_init(SearchData *sd) {
     sd->ply = 0;
     sd->nodes_cnt = sd->qnodes_cnt = sd->check_nodes_cnt = 0;
     RCExt = ChkExt = DiscExt = DblExt = SingExt = PPExt = ZZExt = 0;
+    NMTry = NMCut = 0;
     PrintOK = (SearchMode == Analyzing) ? true : false;
     DoneAtRoot = false;
     EGTBProbe = EGTBProbeSucc = 0;
@@ -1641,6 +1648,11 @@ final:
               utils_format_count(RCExt, buf5, sizeof(buf5)),
               utils_format_count(PPExt, buf6, sizeof(buf6)),
               utils_format_count(ZZExt, buf7, sizeof(buf7)));
+
+        print(2, "Selectivity: Null Move: %s / %s = %d %%\n",
+              utils_format_count(NMCut, buf1, sizeof(buf1)),
+              utils_format_count(NMTry, buf2, sizeof(buf2)),
+              utils_percentage(NMCut, NMTry));
 
         print(2, "Hashing: Trans: %s/%s = %d %%  Eval: %s/%s = %d %%\n",
               utils_format_count(HHit, buf1, sizeof(buf1)),
