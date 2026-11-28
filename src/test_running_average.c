@@ -30,6 +30,7 @@
 */
 
 #include "running_average.h"
+#include "tests.h"
 
 #include <assert.h>
 
@@ -167,10 +168,10 @@ static void test_ra_matches_reference(void) {
 }
 
 void test_all_running_average(void) {
-    test_ra_init();
-    test_ra_update_constant();
-    test_ra_window_eviction();
-    test_ra_oldest_evicted();
-    test_ra_signed_values();
-    test_ra_matches_reference();
+    RUN_TEST(test_ra_init);
+    RUN_TEST(test_ra_update_constant);
+    RUN_TEST(test_ra_window_eviction);
+    RUN_TEST(test_ra_oldest_evicted);
+    RUN_TEST(test_ra_signed_values);
+    RUN_TEST(test_ra_matches_reference);
 }

@@ -32,14 +32,9 @@
 #include "attack_map.h"
 #include "dbase.h"
 #include "intset_sorted.h"
+#include "tests.h"
 
 #include <assert.h>
-#include <stddef.h>
-
-#define RUN_TEST(test_name)                                                    \
-    printf("  %s\n", #test_name);                                              \
-    fflush(stdout);                                                            \
-    test_name();
 
 /*
  * Verify that the set contains exactly the given values (in ascending
@@ -47,6 +42,15 @@
  */
 static void assert_intset_eq(const IntSetSorted *set, const int32_t expected[],
                              size_t n) {
+
+#ifdef DEBUG
+    printf("count = %lu\n", intset_sorted_count(set));
+    for (size_t i = 0; i < intset_sorted_count(set); i++) {
+        printf("%d, ", intset_sorted_data(set)[i]);
+    }
+    printf("\n");
+#endif
+
     assert(intset_sorted_count(set) == n);
     for (size_t i = 0; i < n; i++) {
         assert(intset_sorted_data(set)[i] == expected[i]);
@@ -93,7 +97,6 @@ static void test_attack_map_rook_both_sides(void) {
     Position *p;
     IntSetSorted w;
     IntSetSorted b;
-    int32_t expected_w[] = {70017};
     int32_t expected_b[] = {73657};
 
     p = dbase_create_position_from_epd("4k3/8/8/8/8/8/K7/1R4r1 w - -");
@@ -102,7 +105,7 @@ static void test_attack_map_rook_both_sides(void) {
 
     am_compute_attack_maps(p, &w, &b);
 
-    assert_intset_eq(&w, expected_w, 1);
+    assert_intset_empty(&w);
     assert_intset_eq(&b, expected_b, 1);
 
     dbase_free_position(p);

@@ -30,6 +30,7 @@
 */
 
 #include "pgn_write.h"
+#include "tests.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -141,9 +142,9 @@ static void test_emit_pgn_line_empty_is_noop(void) {
 }
 
 void test_all_pgn_write(void) {
-    test_emit_pgn_line_writes_and_tracks_width();
-    test_emit_pgn_line_no_wrap_at_72();
-    test_emit_pgn_line_wraps_over_72();
-    test_emit_pgn_line_long_message_wraps();
-    test_emit_pgn_line_empty_is_noop();
+    RUN_TEST(test_emit_pgn_line_writes_and_tracks_width);
+    RUN_TEST(test_emit_pgn_line_no_wrap_at_72);
+    RUN_TEST(test_emit_pgn_line_wraps_over_72);
+    RUN_TEST(test_emit_pgn_line_long_message_wraps);
+    RUN_TEST(test_emit_pgn_line_empty_is_noop);
 }

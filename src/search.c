@@ -106,7 +106,7 @@ static const int ExtendZugzwang = 12;
  * The tree below a null move is searched with reduced search depth.
  */
 
-static const int ReduceNullMove = 48;
+static const int ReduceNullMove = 54;
 
 /*
  * Captures and recaptures are extended.

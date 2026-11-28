@@ -39,6 +39,7 @@
 #include "dbase.h"
 #include "nn_extract.h"
 #include "safe_malloc.h"
+#include "tests.h"
 
 #include <assert.h>
 #include <stdio.h>
@@ -414,11 +415,11 @@ static void test_phase_masks_extraction(void) {
 }
 
 void test_all_nn_extract(void) {
-    test_constants();
-    test_initial_position();
-    test_pawn_attacks_bishop();
-    test_knight_attacks_pawn();
-    test_invalid_records();
-    test_phase_masks_extraction();
-    test_mixed_batch();
+    RUN_TEST(test_constants);
+    RUN_TEST(test_initial_position);
+    RUN_TEST(test_pawn_attacks_bishop);
+    RUN_TEST(test_knight_attacks_pawn);
+    RUN_TEST(test_invalid_records);
+    RUN_TEST(test_phase_masks_extraction);
+    RUN_TEST(test_mixed_batch);
 }

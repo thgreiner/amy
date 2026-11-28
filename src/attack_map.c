@@ -63,10 +63,15 @@ static void am_compute_attacks(int from, int attacker, int victim,
                                BitBoard attacks, IntSetSorted *indexes,
                                int mirror, int offset) {
     while (attacks) {
-        int to = bitboard_find_set_bit(attacks) ^ mirror;
+        int to = bitboard_find_set_bit(attacks);
         attacks &= attacks - 1;
 
-        int index = am_index(attacker, victim, from ^ mirror, to, offset);
+        // Deduplicate attacks of equal pieces, keep the one with from < to
+        if (attacker == victim && from > to)
+            continue;
+
+        int index =
+            am_index(attacker, victim, from ^ mirror, to ^ mirror, offset);
 
         /* The set capacity is a hard bound on the number of attack
          * features per side; reaching it means a real position has
@@ -157,12 +162,12 @@ static void am_compute_all_attacks_of_side(const Position *p, int attacker,
 
 void am_compute_attack_maps(const Position *p, IntSetSorted *indexes_w,
                             IntSetSorted *indexes_b) {
+    am_compute_all_attacks_of_side(p, Black, White, indexes_w,
+                                   am_side_mirror(p, White), 0);
     am_compute_all_attacks_of_side(p, White, White, indexes_w,
                                    am_side_mirror(p, White), OFFSET_DEFENDER);
     am_compute_all_attacks_of_side(p, White, Black, indexes_b,
                                    am_side_mirror(p, Black), 0);
-    am_compute_all_attacks_of_side(p, Black, White, indexes_w,
-                                   am_side_mirror(p, White), 0);
     am_compute_all_attacks_of_side(p, Black, Black, indexes_b,
                                    am_side_mirror(p, Black), OFFSET_DEFENDER);
 }
@@ -176,10 +181,10 @@ int am_compute_attack_indices(const Position *p, int side, int *out, int cap) {
     IntSetSorted indexes;
 
     intset_sorted_init(&indexes);
-    am_compute_all_attacks_of_side(p, side, side, &indexes,
-                                   am_side_mirror(p, side), OFFSET_DEFENDER);
     am_compute_all_attacks_of_side(p, !side, side, &indexes,
                                    am_side_mirror(p, side), 0);
+    am_compute_all_attacks_of_side(p, side, side, &indexes,
+                                   am_side_mirror(p, side), OFFSET_DEFENDER);
 
     size_t n = intset_sorted_count(&indexes);
     if ((int)n > cap) {

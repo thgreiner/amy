@@ -33,6 +33,7 @@
 #include <string.h>
 
 #include "test_utils.h"
+#include "tests.h"
 #include "utils.h"
 
 static void test_strip_null(void) { assert(utils_strip(NULL) == NULL); }
@@ -88,13 +89,13 @@ static void test_strip_single_char(void) {
 }
 
 void test_all_utils(void) {
-    test_strip_null();
-    test_strip_empty();
-    test_strip_only_whitespace();
-    test_strip_leading_and_trailing_spaces();
-    test_strip_leading_only();
-    test_strip_trailing_only();
-    test_strip_mixed_whitespace();
-    test_strip_preserves_internal_whitespace();
-    test_strip_single_char();
+    RUN_TEST(test_strip_null);
+    RUN_TEST(test_strip_empty);
+    RUN_TEST(test_strip_only_whitespace);
+    RUN_TEST(test_strip_leading_and_trailing_spaces);
+    RUN_TEST(test_strip_leading_only);
+    RUN_TEST(test_strip_trailing_only);
+    RUN_TEST(test_strip_mixed_whitespace);
+    RUN_TEST(test_strip_preserves_internal_whitespace);
+    RUN_TEST(test_strip_single_char);
 }

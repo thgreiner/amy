@@ -30,6 +30,7 @@
 */
 
 #include "intset_sorted.h"
+#include "tests.h"
 
 #include <assert.h>
 #include <stdbool.h>
@@ -152,7 +153,7 @@ static void test_intset_sorted_set_ops(void) {
 }
 
 void test_all_intset_sorted(void) {
-    test_intset_sorted_basics();
-    test_intset_sorted_full();
-    test_intset_sorted_set_ops();
+    RUN_TEST(test_intset_sorted_basics);
+    RUN_TEST(test_intset_sorted_full);
+    RUN_TEST(test_intset_sorted_set_ops);
 }

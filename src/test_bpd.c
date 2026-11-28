@@ -30,7 +30,7 @@
 */
 
 #include "bpd.h"
-#include "inline.h"
+#include "tests.h"
 
 #include <assert.h>
 #include <string.h>
@@ -210,15 +210,15 @@ static void test_decode_rejects_double_king(void) {
 }
 
 void test_all_bpd(void) {
-    test_roundtrip_initial();
-    test_roundtrip_enpassant_white();
-    test_roundtrip_enpassant_black();
-    test_roundtrip_partial_castling();
-    test_roundtrip_rook_no_castling();
-    test_roundtrip_stale_enpassant();
-    test_encode_castling_nibbles();
-    test_encode_partial_castling_nibbles();
-    test_encode_enpassant_nibble();
-    test_decode_rejects_missing_king();
-    test_decode_rejects_double_king();
+    RUN_TEST(test_roundtrip_initial);
+    RUN_TEST(test_roundtrip_enpassant_white);
+    RUN_TEST(test_roundtrip_enpassant_black);
+    RUN_TEST(test_roundtrip_partial_castling);
+    RUN_TEST(test_roundtrip_rook_no_castling);
+    RUN_TEST(test_roundtrip_stale_enpassant);
+    RUN_TEST(test_encode_castling_nibbles);
+    RUN_TEST(test_encode_partial_castling_nibbles);
+    RUN_TEST(test_encode_enpassant_nibble);
+    RUN_TEST(test_decode_rejects_missing_king);
+    RUN_TEST(test_decode_rejects_double_king);
 }

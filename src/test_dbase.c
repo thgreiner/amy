@@ -30,6 +30,7 @@
 */
 
 #include "inline.h"
+#include "tests.h"
 #include <assert.h>
 
 static void test_parse_san_promotions(void) {
@@ -94,7 +95,7 @@ static void test_gen_checks_pawn(void) {
 }
 
 void test_all_dbase(void) {
-    test_parse_san_promotions();
-    test_gen_checks_opponent_king_near_edge();
-    test_gen_checks_pawn();
+    RUN_TEST(test_parse_san_promotions);
+    RUN_TEST(test_gen_checks_opponent_king_near_edge);
+    RUN_TEST(test_gen_checks_pawn);
 }
