@@ -33,10 +33,24 @@
 #define RANDOM_H
 
 #include "types.h"
+#include <stddef.h>
+
+#define NN 312
+
+struct mt19937_64 {
+    unsigned long long mt[NN];
+    size_t mti;
+};
+
+typedef struct mt19937_64 RandomContext;
 
 ran_t random64(void);
 double random_double(void);
-int random_fuzz(void);
 void random_init(ran_t seed);
+
+void random_init_context(RandomContext *, ran_t);
+ran_t random64_context(RandomContext *);
+double random_double_context(RandomContext *);
+int random_fuzz_context(RandomContext *);
 
 #endif

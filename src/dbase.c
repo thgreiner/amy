@@ -47,6 +47,7 @@
 #include "magic.h"
 #include "mates.h"
 #include "neural_net.h"
+#include "random.h"
 #include "recog.h"
 #include "safe_malloc.h"
 #include "swap.h"
@@ -2356,6 +2357,8 @@ Position *dbase_create_position_from_epd(char *epd) {
     p->actLog = p->gameLog;
     dbase_read_epd(p, epd);
     p->actLog->gl_IrrevCount = 0;
+
+    random_init_context(&p->random_context, p->hkey);
 
     /* default for book usage is no book */
     p->outOfBookCnt[White] = p->outOfBookCnt[Black] = 3;

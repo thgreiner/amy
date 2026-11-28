@@ -107,7 +107,6 @@ static const int ExtendZugzwang = 12;
  */
 
 static const int ReduceNullMove = 48;
-static const int ReduceNullMoveDeep = 56;
 
 /*
  * Captures and recaptures are extended.
@@ -486,7 +485,13 @@ static void search_store_result(SearchData *sd, int score, int alpha, int beta,
     const Position *p = sd->position;
 
     if (!(move & M_TACTICAL) && score > alpha) {
-        sd->historyTab[p->turn][move & 4095] += depth * depth;
+        unsigned int bonus = (score >= beta) ? depth & depth : depth;
+
+        unsigned int old = sd->historyTab[p->turn][move & 4095];
+        sd->historyTab[p->turn][move & 4095] += bonus;
+        if (sd->historyTab[p->turn][move & 4095] < old) {
+            print(1, "History Tab overflow detected\n");
+        }
     }
 
     ht_store(p->hkey, score, alpha, beta, move, depth, threat, sd->ply
@@ -751,10 +756,6 @@ static int search_negascout(SearchData *sd, int alpha, int beta,
         NMTry++;
 
         next_depth = depth - ReduceNullMove;
-
-        if (next_depth > 0) {
-            next_depth = depth - ReduceNullMoveDeep;
-        }
 
         dbase_do_null(p);
         if (next_depth < 0) {
@@ -1151,7 +1152,7 @@ static char *search_numbered_san(Position *p, int move, char *buffer,
 }
 
 /*
- * cmd_analyze the hashtable to find the principal variation.
+ * Analyze the hashtable to find the principal variation.
  */
 
 static void search_analysis_loop(Position *p, int depth) {
@@ -1288,9 +1289,6 @@ static void *search_iterate_int(void *x) {
     bool any_pv_printed = false;
     bool pv_valid = false;
 
-    if (!sd->master) {
-        usleep((useconds_t)(50 + 100 * random_double()));
-    }
     p = sd->position;
 
     search_init(sd);
@@ -1560,6 +1558,16 @@ static void *search_iterate_int(void *x) {
         }
 
         NeedTime = false;
+
+#if MP
+        /* Randomly shuffle moves for helper threads */
+        if (!sd->master) {
+            for (int i = 0; i < sd->nrootmoves; i++) {
+                nodes[i] = (unsigned long)random64_context(&p->random_context);
+            }
+        }
+#endif
+
         search_resort_moves_list(sd->nrootmoves, mvs, nodes);
 
         /*

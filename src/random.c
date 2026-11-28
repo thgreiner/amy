@@ -29,6 +29,7 @@
 
 */
 
+#include "random.h"
 #include "types.h"
 #include <stddef.h>
 
@@ -87,36 +88,32 @@
    email: m-mat @ math.sci.hiroshima-u.ac.jp (remove spaces)
  */
 
-#define NN 312
 #define MM 156
 #define MATRIX_A 0xB5026F5AA96619E9ULL
 #define UM 0xFFFFFFFF80000000ULL /* Most significant 33 bits */
 #define LM 0x7FFFFFFFULL         /* Least significant 31 bits */
 
-struct mt19937_64 {
-    unsigned long long mt[NN];
-    size_t mti;
-};
+typedef struct mt19937_64 RandomContext;
 
-static struct mt19937_64 context;
+static RandomContext global_context;
 
 /* initializes mt[NN] with a seed */
-void init_genrand64(unsigned long long seed) {
-    context.mt[0] = seed;
-    for (context.mti = 1; context.mti < NN; context.mti++)
-        context.mt[context.mti] =
-            (6364136223846793005ULL * (context.mt[context.mti - 1] ^
-                                       (context.mt[context.mti - 1] >> 62)) +
-             context.mti);
+void random_init_context(RandomContext *context, unsigned long long seed) {
+    context->mt[0] = seed;
+    for (context->mti = 1; context->mti < NN; context->mti++)
+        context->mt[context->mti] =
+            (6364136223846793005ULL * (context->mt[context->mti - 1] ^
+                                       (context->mt[context->mti - 1] >> 62)) +
+             context->mti);
 }
 
-ran_t random64(void) {
+ran_t random64_context(RandomContext *context) {
     /* This is the altered Cocoa with Love implementation. */
     unsigned long long result;
 
-    if (context.mti >= NN) { /* generate NN words at one time */
+    if (context->mti >= NN) { /* generate NN words at one time */
         size_t mid = NN / 2;
-        unsigned long long stateMid = context.mt[mid];
+        unsigned long long stateMid = context->mt[mid];
         unsigned long long x;
         unsigned long long y;
 
@@ -127,25 +124,25 @@ ran_t random64(void) {
          * the top of this file.
          */
         for (size_t i = 0, j = mid; i != mid - 1; i++, j++) {
-            x = (context.mt[i] & UM) | (context.mt[i + 1] & LM);
-            context.mt[i] = context.mt[i + mid] ^ (x >> 1) ^
-                            ((context.mt[i + 1] & 1) * MATRIX_A);
-            y = (context.mt[j] & UM) | (context.mt[j + 1] & LM);
-            context.mt[j] = context.mt[j - mid] ^ (y >> 1) ^
-                            ((context.mt[j + 1] & 1) * MATRIX_A);
+            x = (context->mt[i] & UM) | (context->mt[i + 1] & LM);
+            context->mt[i] = context->mt[i + mid] ^ (x >> 1) ^
+                             ((context->mt[i + 1] & 1) * MATRIX_A);
+            y = (context->mt[j] & UM) | (context->mt[j + 1] & LM);
+            context->mt[j] = context->mt[j - mid] ^ (y >> 1) ^
+                             ((context->mt[j + 1] & 1) * MATRIX_A);
         }
-        x = (context.mt[mid - 1] & UM) | (stateMid & LM);
-        context.mt[mid - 1] =
-            context.mt[NN - 1] ^ (x >> 1) ^ ((stateMid & 1) * MATRIX_A);
-        y = (context.mt[NN - 1] & UM) | (context.mt[0] & LM);
-        context.mt[NN - 1] =
-            context.mt[mid - 1] ^ (y >> 1) ^ ((context.mt[0] & 1) * MATRIX_A);
+        x = (context->mt[mid - 1] & UM) | (stateMid & LM);
+        context->mt[mid - 1] =
+            context->mt[NN - 1] ^ (x >> 1) ^ ((stateMid & 1) * MATRIX_A);
+        y = (context->mt[NN - 1] & UM) | (context->mt[0] & LM);
+        context->mt[NN - 1] =
+            context->mt[mid - 1] ^ (y >> 1) ^ ((context->mt[0] & 1) * MATRIX_A);
 
-        context.mti = 0;
+        context->mti = 0;
     }
 
-    result = context.mt[context.mti];
-    context.mti = context.mti + 1;
+    result = context->mt[context->mti];
+    context->mti = context->mti + 1;
 
     result ^= (result >> 29) & 0x5555555555555555ULL;
     result ^= (result << 17) & 0x71D67FFFEDA60000ULL;
@@ -155,16 +152,20 @@ ran_t random64(void) {
     return result;
 }
 
-double random_double(void) {
-    return (random64() >> 11) * (1.0 / 9007199254740991.0);
+ran_t random64(void) { return random64_context(&global_context); }
+
+double random_double_context(RandomContext *context) {
+    return (random64_context(context) >> 11) * (1.0 / 9007199254740991.0);
 }
+
+double random_double(void) { return random_double_context(&global_context); }
 
 /**
  * A small random value to fuzz the evaluation function.
  */
-int random_fuzz(void) {
-    int64_t tmp = (int64_t)random64();
+int random_fuzz_context(RandomContext *context) {
+    int64_t tmp = (int64_t)random64_context(context);
     return (int)(tmp >> (64 - 6));
 }
 
-void random_init(ran_t seed) { init_genrand64(seed); }
+void random_init(ran_t seed) { random_init_context(&global_context, seed); }

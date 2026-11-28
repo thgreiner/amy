@@ -609,23 +609,25 @@ void ht_guess_sizes(const char *size) {
 }
 
 void ht_init(void) {
-    random_init(0);
+    RandomContext ctx;
+
+    random_init_context(&ctx, 0);
 
     for (int i = 0; i < 2; i++) {
         for (int j = 0; j < 8; j++) {
             for (int k = 0; k < 64; k++) {
-                HashKeys[i][j][k] = random64();
+                HashKeys[i][j][k] = random64_context(&ctx);
             }
         }
     }
 
     for (int i = 0; i < 64; i++) {
-        HashKeysEP[i] = random64();
+        HashKeysEP[i] = random64_context(&ctx);
     }
 
     for (int i = 0; i < 16; i++) {
-        HashKeysCastle[i] = random64();
+        HashKeysCastle[i] = random64_context(&ctx);
     }
 
-    STMKey = random64();
+    STMKey = random64_context(&ctx);
 }

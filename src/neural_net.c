@@ -784,7 +784,7 @@ int nn_evaluate_position(Position *p) {
 
     /** Add a bit of fuzz in the early game. */
     if (fuzz_evaluation && p->ply < 40) {
-        score += random_fuzz();
+        score += random_fuzz_context(&p->random_context);
     }
 
     ht_store_score(p->hkey, score);
@@ -812,15 +812,10 @@ static void nn_update_maxpos(Position *p, int score) {
     assert(avg_pos_sq >= 0);
 
     int variance = avg_pos_sq - avg_pos * avg_pos;
-#if HAVE___BUILTIN_CLZ
-    int estimate = 1 << ((32 - __builtin_clz(variance)) / 2);
-#else
-    int estimate = (64 + variance / 64) / 2;
-#endif
-    int estimate2 = (estimate + variance / estimate) / 2;
+    int stddev = int_sqrt(variance);
 
     int minimal_max_pos = MAX(1000, ABS(pos_score));
-    p->maxpos_state.maxpos = MAX(64 * estimate2, minimal_max_pos);
+    p->maxpos_state.maxpos = MAX(64 * stddev, minimal_max_pos);
 
 #ifdef DEBUG
     static int output = 0;
@@ -1028,27 +1023,32 @@ void nn_phase_masks(const Position *p, int32_t masks[NN_PHASE_COUNT]) {
 }
 
 void nn_randomize_weights(void) {
+    RandomContext ctx;
+    random_init_context(&ctx, 1);
 
     for (int i = 0; i < N_FEATURES; i++) {
         for (int j = 0; j < ACCUMULATOR_SIZE; j++) {
-            input_layer_weights_q[i][j] = (int8_t)(random_double() * 64);
+            input_layer_weights_q[i][j] =
+                (int8_t)(random_double_context(&ctx) * 64);
         }
     }
 
     for (int i = 0; i < N_PAWN_FEATURES; i++) {
         for (int j = 0; j < ACCUMULATOR_SIZE; j++) {
-            input_pawn_weights_q[i][j] = (int8_t)(random_double() * 64);
+            input_pawn_weights_q[i][j] =
+                (int8_t)(random_double_context(&ctx) * 64);
         }
     }
 
     for (int i = 0; i < N_ATTACK_FEATURES; i++) {
         for (int j = 0; j < ACCUMULATOR_SIZE; j++) {
-            input_attack_weights_q[i][j] = (int8_t)(random_double() * 64);
+            input_attack_weights_q[i][j] =
+                (int8_t)(random_double_context(&ctx) * 64);
         }
     }
 
     for (int i = 0; i < ACCUMULATOR_SIZE; i++) {
-        input_layer_bias_q[i] = (int16_t)(random_double() * 64);
+        input_layer_bias_q[i] = (int16_t)(random_double_context(&ctx) * 64);
     }
 
     /* Randomize all phase branches independently, then replicate
@@ -1059,26 +1059,30 @@ void nn_randomize_weights(void) {
         for (int i = 0; i < HIDDEN_1_SIZE; i++) {
             for (int j = 0; j < 2 * ACCUMULATOR_SIZE; j++) {
                 hidden_layer_1_weights_q[phase][i][j] =
-                    (int16_t)(random_double() * 64);
+                    (int16_t)(random_double_context(&ctx) * 64);
             }
 
-            hidden_layer_1_bias_q[phase][i] = (int32_t)(random_double() * 64);
+            hidden_layer_1_bias_q[phase][i] =
+                (int32_t)(random_double_context(&ctx) * 64);
         }
 
         for (int i = 0; i < HIDDEN_2_SIZE; i++) {
             for (int j = 0; j < HIDDEN_1_SIZE; j++) {
                 hidden_layer_2_weights_q[phase][i][j] =
-                    (int16_t)(random_double() * 64);
+                    (int16_t)(random_double_context(&ctx) * 64);
             }
 
-            hidden_layer_2_bias_q[phase][i] = (int32_t)(random_double() * 64);
+            hidden_layer_2_bias_q[phase][i] =
+                (int32_t)(random_double_context(&ctx) * 64);
         }
 
         for (int i = 0; i < HIDDEN_2_SIZE; i++) {
-            output_layer_weights_q[phase][i] = (int32_t)(random_double() * 64);
+            output_layer_weights_q[phase][i] =
+                (int32_t)(random_double_context(&ctx) * 64);
         }
 
-        output_layer_bias_q[phase][0] = (int32_t)(random_double() * 64);
+        output_layer_bias_q[phase][0] =
+            (int32_t)(random_double_context(&ctx) * 64);
     }
 
     for (int phase = 1; phase < NN_PHASE_COUNT; phase++) {

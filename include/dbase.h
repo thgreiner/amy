@@ -37,6 +37,7 @@
 #include "config.h"
 #include "heap.h"
 #include "intset_sorted.h"
+#include "random.h"
 #include "running_average.h"
 #include "types.h"
 #include <stdbool.h>
@@ -148,6 +149,7 @@ typedef struct {
     int16_t accumulator[2][ACCUMULATOR_SIZE];
     IntSetSorted attack_map[2];
     MaxPosState maxpos_state;
+    RandomContext random_context;
 } Position;
 
 extern int Value[];

@@ -121,4 +121,21 @@ static inline int8_t dbase_promo_type(move_t move) {
     return (move & M_PROMOTION_MASK) >> M_PROMOTION_OFFSET;
 }
 
+/*
+ * Fast square root of an integer.
+ */
+static inline int int_sqrt(int x) {
+    if (x <= 0) {
+        return 0;
+    }
+
+#if HAVE___BUILTIN_CLZ
+    int estimate = 1 << ((32 - __builtin_clz(x)) / 2);
+#else
+    int estimate = x / 2;
+#endif
+    estimate = (estimate + x / estimate) / 2;
+    return (estimate + x / estimate) / 2;
+}
+
 #endif /* INLINE_H */
