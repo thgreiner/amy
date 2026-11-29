@@ -59,6 +59,7 @@ typedef struct {
     SearchPhase st_phase;
     move_t st_hashmove;
     move_t st_k1, st_k2, st_kl, st_cm, st_k3;
+    unsigned int history_index;
 } SearchStatus;
 
 typedef struct {
@@ -83,7 +84,7 @@ typedef struct {
     unsigned int data_heap_size;
 
     unsigned int counterTab[2][4096]; /* counter moves per side */
-    unsigned int historyTab[2][4096]; /* history moves per side */
+    int historyTab[2][4096];          /* history moves per side */
 
     int pv_save[64];
 

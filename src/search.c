@@ -71,6 +71,7 @@
 #define FUTILITY 1
 #define EXTENDED_FUTILITY 1
 #define RAZORING 1
+#define HISTORY_MALUS 1
 
 #define REVERSE "\x1B[7m"
 #define NORMAL "\x1B[0m"
@@ -90,7 +91,7 @@ static const int OnePly = 16;
  * discovered check.
  */
 
-static const int ExtendInCheck = 14;
+static const int ExtendInCheck = 16;
 static const int ExtendDoubleCheck = 4;
 static const int ExtendDiscoveredCheck = 4;
 static const int ExtendSingularReply = 12;
@@ -106,7 +107,7 @@ static const int ExtendZugzwang = 12;
  * The tree below a null move is searched with reduced search depth.
  */
 
-static const int ReduceNullMove = 54;
+static const int ReduceNullMove = 65;
 
 /*
  * Captures and recaptures are extended.
@@ -479,19 +480,29 @@ static int search_score_move(Position *p, move_t move) {
 /*
  * Store the result of the full width search
  */
-
 static void search_store_result(SearchData *sd, int score, int alpha, int beta,
                                 move_t move, int depth, int threat) {
     const Position *p = sd->position;
 
-    if (!(move & M_TACTICAL) && score > alpha) {
-        unsigned int bonus = (score >= beta) ? depth & depth : depth;
+    if (!(move & M_TACTICAL) && score >= beta) {
+        int move_masked = move & 4095;
+        sd->historyTab[p->turn][move_masked] += depth * depth;
 
-        unsigned int old = sd->historyTab[p->turn][move & 4095];
-        sd->historyTab[p->turn][move & 4095] += bonus;
-        if (sd->historyTab[p->turn][move & 4095] < old) {
-            print(1, "History Tab overflow detected\n");
+#ifdef HISTORY_MALUS
+        SearchStatus *st = sd->current;
+
+        if (st->st_phase == HistoryMoves) {
+            int malus = 3 * depth;
+
+            for (unsigned int i = st->history_index;
+                 i < sd->heap->current_section->end; i++) {
+                int previous_move_masked = sd->heap->data[i] & 4095;
+                if (previous_move_masked != move_masked) {
+                    sd->historyTab[p->turn][previous_move_masked] -= malus;
+                }
+            }
         }
+#endif
     }
 
     ht_store(p->hkey, score, alpha, beta, move, depth, threat, sd->ply

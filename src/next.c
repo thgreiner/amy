@@ -91,6 +91,7 @@ void next_enter_node(SearchData *sd) {
     st = ++(sd->current);
 
     st->st_phase = HashMove;
+
     sd->ply++;
     sd->killer++;
 
@@ -377,6 +378,7 @@ move_t next_move(SearchData *sd) {
             heap_append(sd->heap, dbase_make_move(fr, to, M_PAWND));
         }
 
+        st->history_index = section->end;
         st->st_phase = HistoryMoves;
     }
 
@@ -384,21 +386,27 @@ move_t next_move(SearchData *sd) {
 #ifdef VERBOSE
         print(9, "HistoryMoves\n");
 #endif
-        while (section->end > section->start) {
-            int besti = section->start;
+        while (st->history_index > section->start) {
+            unsigned int besti = section->start;
             int best = sd->historyTab[p->turn][sd->heap->data[besti] & 4095];
 
-            for (unsigned int i = section->start + 1; i < section->end; i++) {
+            for (unsigned int i = section->start + 1; i < st->history_index;
+                 i++) {
                 int hval = sd->historyTab[p->turn][sd->heap->data[i] & 4095];
                 if (hval > best) {
                     best = hval;
                     besti = i;
                 }
             }
-            move = sd->heap->data[besti];
 
-            section->end--;
-            sd->heap->data[besti] = sd->heap->data[section->end];
+            move = sd->heap->data[besti];
+            st->history_index--;
+
+            if (besti != st->history_index) {
+                int tmp = sd->heap->data[st->history_index];
+                sd->heap->data[st->history_index] = move;
+                sd->heap->data[besti] = tmp;
+            }
 
             if (move == st->st_hashmove || move == st->st_k1 ||
                 move == st->st_k2 || move == st->st_k3 || move == st->st_cm)
@@ -427,6 +435,7 @@ move_t next_evasion(SearchData *sd) {
 #endif
         if (dbase_legal_move(p, st->st_hashmove)) {
             st->st_phase = GenerateCaptures;
+
             return st->st_hashmove;
         } else {
             st->st_hashmove = M_NONE;
@@ -682,6 +691,7 @@ move_t next_evasion(SearchData *sd) {
             heap_append(sd->heap, dbase_make_move(fr, to, M_PAWND));
         }
 
+        st->history_index = section->end;
         st->st_phase = HistoryMoves;
     }
 
@@ -690,21 +700,27 @@ move_t next_evasion(SearchData *sd) {
 #ifdef VERBOSE
         print(9, "HistoryMoves\n");
 #endif
-        while (section->end > section->start) {
+        while (st->history_index > section->start) {
             unsigned int besti = section->start;
             int best = sd->historyTab[p->turn][sd->heap->data[besti] & 4095];
 
-            for (unsigned int i = section->start + 1; i < section->end; i++) {
+            for (unsigned int i = section->start + 1; i < st->history_index;
+                 i++) {
                 int hval = sd->historyTab[p->turn][sd->heap->data[i] & 4095];
                 if (hval > best) {
                     best = hval;
                     besti = i;
                 }
             }
-            move = sd->heap->data[besti];
 
-            section->end--;
-            sd->heap->data[besti] = sd->heap->data[section->end];
+            move = sd->heap->data[besti];
+            st->history_index--;
+
+            if (besti != st->history_index) {
+                int tmp = sd->heap->data[st->history_index];
+                sd->heap->data[st->history_index] = move;
+                sd->heap->data[besti] = tmp;
+            }
 
             if (move == st->st_hashmove || move == st->st_k1 ||
                 move == st->st_k2 || move == st->st_k3 || move == st->st_cm)
