@@ -78,6 +78,8 @@
 
 #define DEFERRED_DEPTH_OFFSET 32768
 
+#define NON_TACTICAL_MOVES_COUNT 48
+
 /*
  * We use fractional ply extensions.
  * See D. Levy, D. Broughton and M. Taylor: The SEX Algorithm in Computer Chess
@@ -477,6 +479,11 @@ static int search_score_move(Position *p, move_t move) {
     return score;
 }
 
+#ifdef DEBUG_HISTORY
+static int history_max = 0;
+static int history_min = 0;
+#endif
+
 /*
  * Store the result of the full width search
  */
@@ -485,20 +492,41 @@ static void search_store_result(SearchData *sd, int score, int alpha, int beta,
     const Position *p = sd->position;
 
     if (!(move & M_TACTICAL) && score >= beta) {
+        int scaled_depth = MAX(depth / 4 - 2, 1);
+
         int move_masked = move & 4095;
-        sd->historyTab[p->turn][move_masked] += depth * depth;
+        sd->historyTab[p->turn][move_masked] +=
+            scaled_depth; //  * scaled_depth;
+
+#ifdef DEBUG_HISTORY
+        if (sd->historyTab[p->turn][move_masked] > history_max) {
+            history_max = sd->historyTab[p->turn][move_masked];
+            print(1, "history min = %d max = %d \r", history_min, history_max);
+        }
+#endif
 
 #ifdef HISTORY_MALUS
         SearchStatus *st = sd->current;
 
         if (st->st_phase == HistoryMoves) {
-            int malus = 3 * depth;
+            int malus = scaled_depth; // 3 * scaled_depth;
 
-            for (unsigned int i = st->history_index;
-                 i < sd->heap->current_section->end; i++) {
-                int previous_move_masked = sd->heap->data[i] & 4095;
+            heap_section_t s = sd->non_tactical_moves_heap->current_section;
+            for (unsigned int i = s->start; i < s->end; i++) {
+                int previous_move_masked =
+                    sd->non_tactical_moves_heap->data[i] & 4095;
                 if (previous_move_masked != move_masked) {
                     sd->historyTab[p->turn][previous_move_masked] -= malus;
+
+#ifdef DEBUG_HISTORY
+                    if (sd->historyTab[p->turn][previous_move_masked] <
+                        history_min) {
+                        history_min =
+                            sd->historyTab[p->turn][previous_move_masked];
+                        print(1, "history min = %d max = %d \r", history_min,
+                              history_max);
+                    }
+#endif
                 }
             }
         }
@@ -960,6 +988,10 @@ static int search_negascout(SearchData *sd, int alpha, int beta,
         if (dbase_in_check(p, OPP(p->turn))) {
             dbase_undo_move(p, move);
         } else {
+            if (!(move & M_TACTICAL)) {
+                heap_append(sd->non_tactical_moves_heap, move);
+            }
+
             /*
              * Check extension
              */
@@ -1246,6 +1278,10 @@ static void search_init(SearchData *sd) {
     DoneAtRoot = false;
     EGTBProbe = EGTBProbeSucc = 0;
 
+#ifdef DEBUG_HISTORY
+    history_max = history_min = 0;
+#endif
+
     /* Initialize scoring tables */
 
     HTry = HHit = STry = SHit = 0;
@@ -1303,9 +1339,9 @@ static void *search_iterate_int(void *x) {
     p = sd->position;
 
     search_init(sd);
-    sd->nrootmoves = (uint16_t)dbase_legal_moves(p, sd->heap);
+    sd->nrootmoves = (uint16_t)dbase_legal_moves(p, sd->moves_heap);
 
-    move_t *mvs = sd->heap->data + sd->heap->current_section->start;
+    move_t *mvs = sd->moves_heap->data + sd->moves_heap->current_section->start;
 
     sd->best_score = p->material[p->turn] - p->material[OPP(p->turn)];
 

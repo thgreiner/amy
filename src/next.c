@@ -56,7 +56,8 @@ SearchData *next_create_data(Position *p) {
     sd->killerTable = safe_calloc(MAX_TREE_SIZE, sizeof(KillerEntry));
     sd->killer = sd->killerTable;
 
-    sd->heap = heap_allocate();
+    sd->moves_heap = heap_allocate();
+    sd->non_tactical_moves_heap = heap_allocate();
 
     sd->data_heap = NULL;
     sd->data_heap_size = 0;
@@ -75,7 +76,8 @@ void next_free_data(SearchData *sd) {
     free(sd->statusTable);
     free(sd->killerTable);
     free(sd->data_heap);
-    heap_free(sd->heap);
+    heap_free(sd->moves_heap);
+    heap_free(sd->non_tactical_moves_heap);
 
 #if MP
     free(sd->localHashTable);
@@ -95,14 +97,16 @@ void next_enter_node(SearchData *sd) {
     sd->ply++;
     sd->killer++;
 
-    heap_push_section(sd->heap);
+    heap_push_section(sd->moves_heap);
+    heap_push_section(sd->non_tactical_moves_heap);
 #if MP
     heap_push_section(sd->deferred_heap);
 #endif
 }
 
 void next_leave_node(SearchData *sd) {
-    heap_pop_section(sd->heap);
+    heap_pop_section(sd->moves_heap);
+    heap_pop_section(sd->non_tactical_moves_heap);
     sd->current--;
     sd->killer--;
     sd->ply--;
@@ -112,8 +116,8 @@ void next_leave_node(SearchData *sd) {
 }
 
 static inline void grow_data_heap(SearchData *sd) {
-    if (sd->heap->current_section->end > sd->data_heap_size) {
-        sd->data_heap_size = sd->heap->current_section->end + 256;
+    if (sd->moves_heap->current_section->end > sd->data_heap_size) {
+        sd->data_heap_size = sd->moves_heap->current_section->end + 256;
         sd->data_heap =
             realloc(sd->data_heap, sd->data_heap_size * sizeof(int32_t));
         if (sd->data_heap == NULL) {
@@ -124,7 +128,7 @@ static inline void grow_data_heap(SearchData *sd) {
 }
 
 move_t next_move(SearchData *sd) {
-    heap_section_t section = sd->heap->current_section;
+    heap_section_t section = sd->moves_heap->current_section;
     SearchStatus *st = sd->current;
     Position *p = sd->position;
     move_t move;
@@ -154,7 +158,7 @@ move_t next_move(SearchData *sd) {
             int to = bitboard_find_set_bit(targets);
             targets &= targets - 1;
 
-            dbase_gen_to(p, to, sd->heap);
+            dbase_gen_to(p, to, sd->moves_heap);
         }
 
         BitBoard promoting_pawns =
@@ -163,16 +167,16 @@ move_t next_move(SearchData *sd) {
             int from = bitboard_find_set_bit(promoting_pawns);
             promoting_pawns &= promoting_pawns - 1;
 
-            dbase_gen_from(p, from, sd->heap);
+            dbase_gen_from(p, from, sd->moves_heap);
         }
 
         grow_data_heap(sd);
         for (unsigned int j = section->start; j < section->end; j++) {
-            sd->data_heap[j] = swap_off(p, sd->heap->data[j]);
+            sd->data_heap[j] = swap_off(p, sd->moves_heap->data[j]);
         }
 
         unsigned int last_end = section->end;
-        dbase_gen_enpas(p, sd->heap);
+        dbase_gen_enpas(p, sd->moves_heap);
         grow_data_heap(sd);
 
         for (unsigned int j = last_end; j < section->end; j++) {
@@ -197,10 +201,11 @@ move_t next_move(SearchData *sd) {
                 }
             }
             if (best >= 0) {
-                move = sd->heap->data[besti];
+                move = sd->moves_heap->data[besti];
                 section->end--;
 
-                sd->heap->data[besti] = sd->heap->data[section->end];
+                sd->moves_heap->data[besti] =
+                    sd->moves_heap->data[section->end];
                 sd->data_heap[besti] = sd->data_heap[section->end];
 
                 if (move == st->st_hashmove)
@@ -299,10 +304,10 @@ move_t next_move(SearchData *sd) {
                 }
             }
 
-            move = sd->heap->data[besti];
+            move = sd->moves_heap->data[besti];
             section->end--;
 
-            sd->heap->data[besti] = sd->heap->data[section->end];
+            sd->moves_heap->data[besti] = sd->moves_heap->data[section->end];
             sd->data_heap[besti] = sd->data_heap[section->end];
 
             st->st_phase = LoosingCapture;
@@ -321,12 +326,12 @@ move_t next_move(SearchData *sd) {
         const BitBoard empty = ~(p->mask[White][0] | p->mask[Black][0]);
 
         if (p->castle & CastleMask[p->turn][0]) {
-            heap_append(sd->heap,
+            heap_append(sd->moves_heap,
                         dbase_make_move(p->turn == White ? e1 : e8,
                                         p->turn == White ? g1 : g8, M_SCASTLE));
         }
         if (p->castle & CastleMask[p->turn][1]) {
-            heap_append(sd->heap,
+            heap_append(sd->moves_heap,
                         dbase_make_move(p->turn == White ? e1 : e8,
                                         p->turn == White ? c1 : c8, M_LCASTLE));
         }
@@ -340,7 +345,7 @@ move_t next_move(SearchData *sd) {
             while (attacks) {
                 int to = bitboard_find_set_bit(attacks);
                 attacks &= attacks - 1;
-                heap_append(sd->heap, dbase_make_move(from, to, 0));
+                heap_append(sd->moves_heap, dbase_make_move(from, to, 0));
             }
         }
 
@@ -358,7 +363,7 @@ move_t next_move(SearchData *sd) {
             tmp2 &= tmp2 - 1;
 
             int fr = (p->turn == White) ? to - 8 : to + 8;
-            heap_append(sd->heap, dbase_make_move(fr, to, 0));
+            heap_append(sd->moves_heap, dbase_make_move(fr, to, 0));
         }
 
         tmp &= ThirdRank[p->turn];
@@ -375,7 +380,7 @@ move_t next_move(SearchData *sd) {
             tmp &= tmp - 1;
 
             int fr = (p->turn == White) ? to - 16 : to + 16;
-            heap_append(sd->heap, dbase_make_move(fr, to, M_PAWND));
+            heap_append(sd->moves_heap, dbase_make_move(fr, to, M_PAWND));
         }
 
         st->history_index = section->end;
@@ -388,24 +393,26 @@ move_t next_move(SearchData *sd) {
 #endif
         while (st->history_index > section->start) {
             unsigned int besti = section->start;
-            int best = sd->historyTab[p->turn][sd->heap->data[besti] & 4095];
+            int best =
+                sd->historyTab[p->turn][sd->moves_heap->data[besti] & 4095];
 
             for (unsigned int i = section->start + 1; i < st->history_index;
                  i++) {
-                int hval = sd->historyTab[p->turn][sd->heap->data[i] & 4095];
+                int hval =
+                    sd->historyTab[p->turn][sd->moves_heap->data[i] & 4095];
                 if (hval > best) {
                     best = hval;
                     besti = i;
                 }
             }
 
-            move = sd->heap->data[besti];
+            move = sd->moves_heap->data[besti];
             st->history_index--;
 
             if (besti != st->history_index) {
-                int tmp = sd->heap->data[st->history_index];
-                sd->heap->data[st->history_index] = move;
-                sd->heap->data[besti] = tmp;
+                int tmp = sd->moves_heap->data[st->history_index];
+                sd->moves_heap->data[st->history_index] = move;
+                sd->moves_heap->data[besti] = tmp;
             }
 
             if (move == st->st_hashmove || move == st->st_k1 ||
@@ -423,7 +430,7 @@ move_t next_move(SearchData *sd) {
 }
 
 move_t next_evasion(SearchData *sd) {
-    heap_section_t section = sd->heap->current_section;
+    heap_section_t section = sd->moves_heap->current_section;
     SearchStatus *st = sd->current;
     Position *p = sd->position;
     move_t move;
@@ -460,16 +467,16 @@ move_t next_evasion(SearchData *sd) {
         while (targets) {
             int to = bitboard_find_set_bit(targets);
             targets &= targets - 1;
-            dbase_gen_to(p, to, sd->heap);
+            dbase_gen_to(p, to, sd->moves_heap);
         }
 
         grow_data_heap(sd);
         for (unsigned int j = section->start; j < section->end; j++) {
-            sd->data_heap[j] = swap_off(p, sd->heap->data[j]);
+            sd->data_heap[j] = swap_off(p, sd->moves_heap->data[j]);
         }
 
         unsigned int last_end = section->end;
-        dbase_gen_enpas(p, sd->heap);
+        dbase_gen_enpas(p, sd->moves_heap);
         grow_data_heap(sd);
 
         for (unsigned int j = last_end; j < section->end; j++) {
@@ -489,10 +496,11 @@ move_t next_evasion(SearchData *sd) {
                 }
             }
             if (best >= 0) {
-                move = sd->heap->data[besti];
+                move = sd->moves_heap->data[besti];
                 section->end--;
 
-                sd->heap->data[besti] = sd->heap->data[section->end];
+                sd->moves_heap->data[besti] =
+                    sd->moves_heap->data[section->end];
                 sd->data_heap[besti] = sd->data_heap[section->end];
 
                 st->st_phase = GainingCapture;
@@ -591,10 +599,10 @@ move_t next_evasion(SearchData *sd) {
                     besti = i;
                 }
             }
-            move = sd->heap->data[besti];
+            move = sd->moves_heap->data[besti];
 
             section->end--;
-            sd->heap->data[besti] = sd->heap->data[section->end];
+            sd->moves_heap->data[besti] = sd->moves_heap->data[section->end];
             sd->data_heap[besti] = sd->data_heap[section->end];
 
             st->st_phase = LoosingCapture;
@@ -621,7 +629,7 @@ move_t next_evasion(SearchData *sd) {
             int to = bitboard_find_set_bit(king_flight_squares);
             king_flight_squares &= king_flight_squares - 1;
             if (!(p->atkFr[to] & p->mask[OPP(p->turn)][0]))
-                heap_append(sd->heap, dbase_make_move(kp, to, 0));
+                heap_append(sd->moves_heap, dbase_make_move(kp, to, 0));
         }
 
         BitBoard sliding_attackers =
@@ -648,7 +656,7 @@ move_t next_evasion(SearchData *sd) {
             while (blocking) {
                 int to = bitboard_find_set_bit(blocking);
                 blocking &= blocking - 1;
-                heap_append(sd->heap, dbase_make_move(from, to, 0));
+                heap_append(sd->moves_heap, dbase_make_move(from, to, 0));
             }
         }
 
@@ -667,12 +675,16 @@ move_t next_evasion(SearchData *sd) {
             int fr = (p->turn == White) ? to - 8 : to + 8;
 
             if (dbase_is_promo_square(to)) {
-                heap_append(sd->heap, dbase_make_promotion(fr, to, Queen, 0));
-                heap_append(sd->heap, dbase_make_promotion(fr, to, Knight, 0));
-                heap_append(sd->heap, dbase_make_promotion(fr, to, Rook, 0));
-                heap_append(sd->heap, dbase_make_promotion(fr, to, Bishop, 0));
+                heap_append(sd->moves_heap,
+                            dbase_make_promotion(fr, to, Queen, 0));
+                heap_append(sd->moves_heap,
+                            dbase_make_promotion(fr, to, Knight, 0));
+                heap_append(sd->moves_heap,
+                            dbase_make_promotion(fr, to, Rook, 0));
+                heap_append(sd->moves_heap,
+                            dbase_make_promotion(fr, to, Bishop, 0));
             } else
-                heap_append(sd->heap, dbase_make_move(fr, to, 0));
+                heap_append(sd->moves_heap, dbase_make_move(fr, to, 0));
         }
 
         pawns &= ThirdRank[p->turn];
@@ -688,7 +700,7 @@ move_t next_evasion(SearchData *sd) {
             int to = bitboard_find_set_bit(pawns);
             pawns &= pawns - 1;
             int fr = (p->turn == White) ? to - 16 : to + 16;
-            heap_append(sd->heap, dbase_make_move(fr, to, M_PAWND));
+            heap_append(sd->moves_heap, dbase_make_move(fr, to, M_PAWND));
         }
 
         st->history_index = section->end;
@@ -702,24 +714,26 @@ move_t next_evasion(SearchData *sd) {
 #endif
         while (st->history_index > section->start) {
             unsigned int besti = section->start;
-            int best = sd->historyTab[p->turn][sd->heap->data[besti] & 4095];
+            int best =
+                sd->historyTab[p->turn][sd->moves_heap->data[besti] & 4095];
 
             for (unsigned int i = section->start + 1; i < st->history_index;
                  i++) {
-                int hval = sd->historyTab[p->turn][sd->heap->data[i] & 4095];
+                int hval =
+                    sd->historyTab[p->turn][sd->moves_heap->data[i] & 4095];
                 if (hval > best) {
                     best = hval;
                     besti = i;
                 }
             }
 
-            move = sd->heap->data[besti];
+            move = sd->moves_heap->data[besti];
             st->history_index--;
 
             if (besti != st->history_index) {
-                int tmp = sd->heap->data[st->history_index];
-                sd->heap->data[st->history_index] = move;
-                sd->heap->data[besti] = tmp;
+                int tmp = sd->moves_heap->data[st->history_index];
+                sd->moves_heap->data[st->history_index] = move;
+                sd->moves_heap->data[besti] = tmp;
             }
 
             if (move == st->st_hashmove || move == st->st_k1 ||
@@ -736,7 +750,7 @@ move_t next_evasion(SearchData *sd) {
 }
 
 static void next_generate_qcaptures(SearchData *sd, int alpha) {
-    heap_section_t section = sd->heap->current_section;
+    heap_section_t section = sd->moves_heap->current_section;
     Position *p = sd->position;
     BitBoard pwn7th;
     BitBoard att, def;
@@ -761,7 +775,7 @@ static void next_generate_qcaptures(SearchData *sd, int alpha) {
             move_t move = dbase_make_promotion(i, next, Queen, 0);
             int sw;
             if ((sw = swap_off(p, move)) >= 0) {
-                heap_append(sd->heap, move);
+                heap_append(sd->moves_heap, move);
                 grow_data_heap(sd);
                 sd->data_heap[section->end - 1] = sw;
             }
@@ -774,7 +788,7 @@ static void next_generate_qcaptures(SearchData *sd, int alpha) {
             tmp &= tmp - 1;
             move_t move = dbase_make_promotion(i, j, Queen, M_CAPTURE);
             if ((sw = swap_off(p, move)) >= 0) {
-                heap_append(sd->heap, move);
+                heap_append(sd->moves_heap, move);
                 grow_data_heap(sd);
                 sd->data_heap[section->end - 1] = sw;
             }
@@ -797,7 +811,7 @@ static void next_generate_qcaptures(SearchData *sd, int alpha) {
             move_t move = dbase_make_move(j, i, M_CAPTURE);
             int sw = swap_off(p, move);
             if (sw >= 0) {
-                heap_append(sd->heap, move);
+                heap_append(sd->moves_heap, move);
                 grow_data_heap(sd);
                 sd->data_heap[section->end - 1] = sw;
             }
@@ -817,7 +831,7 @@ static void next_generate_qcaptures(SearchData *sd, int alpha) {
             move_t move = dbase_make_move(j, i, M_CAPTURE);
             int sw = swap_off(p, move);
             if (sw >= 0) {
-                heap_append(sd->heap, move);
+                heap_append(sd->moves_heap, move);
                 grow_data_heap(sd);
                 sd->data_heap[section->end - 1] = sw;
             }
@@ -837,7 +851,7 @@ static void next_generate_qcaptures(SearchData *sd, int alpha) {
             move_t move = dbase_make_move(j, i, M_CAPTURE);
             int sw = swap_off(p, move);
             if (sw >= 0) {
-                heap_append(sd->heap, move);
+                heap_append(sd->moves_heap, move);
                 grow_data_heap(sd);
                 sd->data_heap[section->end - 1] = sw;
             }
@@ -857,7 +871,7 @@ static void next_generate_qcaptures(SearchData *sd, int alpha) {
             move_t move = dbase_make_move(j, i, M_CAPTURE);
             int sw = swap_off(p, move);
             if (sw >= 0) {
-                heap_append(sd->heap, move);
+                heap_append(sd->moves_heap, move);
                 grow_data_heap(sd);
                 sd->data_heap[section->end - 1] = sw;
             }
@@ -866,7 +880,7 @@ static void next_generate_qcaptures(SearchData *sd, int alpha) {
 }
 
 move_t next_move_q(SearchData *sd, int alpha) {
-    heap_section_t section = sd->heap->current_section;
+    heap_section_t section = sd->moves_heap->current_section;
     SearchStatus *st = sd->current;
     move_t move;
 
@@ -895,9 +909,9 @@ move_t next_move_q(SearchData *sd, int alpha) {
                 }
             }
 
-            move = sd->heap->data[besti];
+            move = sd->moves_heap->data[besti];
             section->end--;
-            sd->heap->data[besti] = sd->heap->data[section->end];
+            sd->moves_heap->data[besti] = sd->moves_heap->data[section->end];
             sd->data_heap[besti] = sd->data_heap[section->end];
 
             return move;

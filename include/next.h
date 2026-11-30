@@ -79,7 +79,8 @@ typedef struct {
     heap_t deferred_heap;
 #endif
 
-    heap_t heap;
+    heap_t moves_heap;
+    heap_t non_tactical_moves_heap;
     int32_t *data_heap;
     unsigned int data_heap_size;
 
