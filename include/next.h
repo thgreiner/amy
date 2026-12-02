@@ -85,7 +85,7 @@ typedef struct {
     unsigned int data_heap_size;
 
     unsigned int counterTab[2][4096]; /* counter moves per side */
-    int historyTab[2][4096];          /* history moves per side */
+    int16_t historyTab[2][4096];      /* history moves per side */
 
     int pv_save[64];
 

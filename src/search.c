@@ -78,8 +78,6 @@
 
 #define DEFERRED_DEPTH_OFFSET 32768
 
-#define NON_TACTICAL_MOVES_COUNT 48
-
 /*
  * We use fractional ply extensions.
  * See D. Levy, D. Broughton and M. Taylor: The SEX Algorithm in Computer Chess
@@ -484,6 +482,21 @@ static int history_max = 0;
 static int history_min = 0;
 #endif
 
+const int max_history_value = 32767;
+
+/*
+ * Update the history entry with the given value.
+ */
+static void search_update_history(int16_t *entry, int value) {
+    if (value > max_history_value) {
+        value = max_history_value;
+    } else if (value < -max_history_value) {
+        value = -max_history_value;
+    }
+
+    *entry += (int16_t)(value - ABS(value) * (*entry) / max_history_value);
+}
+
 /*
  * Store the result of the full width search
  */
@@ -492,11 +505,17 @@ static void search_store_result(SearchData *sd, int score, int alpha, int beta,
     const Position *p = sd->position;
 
     if (!(move & M_TACTICAL) && score >= beta) {
-        int scaled_depth = MAX(depth / 4 - 2, 1);
+
+        int bonus = depth / 5 + 1;
+
+        if (bonus <= 0) {
+            print(1, "bonus = %d\n", bonus);
+            exit(1);
+        }
 
         int move_masked = move & 4095;
-        sd->historyTab[p->turn][move_masked] +=
-            scaled_depth; //  * scaled_depth;
+
+        search_update_history(&sd->historyTab[p->turn][move_masked], bonus);
 
 #ifdef DEBUG_HISTORY
         if (sd->historyTab[p->turn][move_masked] > history_max) {
@@ -509,14 +528,13 @@ static void search_store_result(SearchData *sd, int score, int alpha, int beta,
         SearchStatus *st = sd->current;
 
         if (st->st_phase == HistoryMoves) {
-            int malus = scaled_depth; // 3 * scaled_depth;
-
             heap_section_t s = sd->non_tactical_moves_heap->current_section;
             for (unsigned int i = s->start; i < s->end; i++) {
                 int previous_move_masked =
                     sd->non_tactical_moves_heap->data[i] & 4095;
                 if (previous_move_masked != move_masked) {
-                    sd->historyTab[p->turn][previous_move_masked] -= malus;
+                    search_update_history(
+                        &sd->historyTab[p->turn][previous_move_masked], -bonus);
 
 #ifdef DEBUG_HISTORY
                     if (sd->historyTab[p->turn][previous_move_masked] <
@@ -666,7 +684,6 @@ static int search_negascout(SearchData *sd, int alpha, int beta,
     move_t move;
     int extend = 0;
     bool threat = false;
-    int reduce_extensions;
     int next_type;
     bool was_futile = false;
 #if FUTILITY
@@ -845,7 +862,8 @@ static int search_negascout(SearchData *sd, int alpha, int beta,
 #endif /* NULLMOVE */
 
     lmove = (p->actLog - 1)->gl_Move;
-    reduce_extensions = (sd->ply > 2 * sd->depth);
+    int reduce_extensions = (sd->ply > 2 * sd->depth);
+
     talpha = alpha;
 
     switch (node_type) {
@@ -874,12 +892,12 @@ static int search_negascout(SearchData *sd, int alpha, int beta,
      */
 
     if (depth > 3 * OnePly && ((alpha + 1) != beta) &&
-        st->st_hashmove != M_NULL && !incheck &&
+        st->st_hashmove != M_NULL && /* !incheck && */
         !dbase_legal_move(p, st->st_hashmove)) {
 #if MP
-        search_negascout(sd, alpha, beta, depth - 2 * OnePly, PVNode, 0);
+        search_negascout(sd, alpha, beta, depth / 2, PVNode, 0);
 #else
-        search_negascout(sd, alpha, beta, depth - 2 * OnePly, PVNode);
+        search_negascout(sd, alpha, beta, depth / 2, PVNode);
 #endif
         st->st_hashmove = sd->pv_save[sd->ply + 1];
     }
@@ -987,107 +1005,103 @@ static int search_negascout(SearchData *sd, int alpha, int beta,
         dbase_do_move(p, move);
         if (dbase_in_check(p, OPP(p->turn))) {
             dbase_undo_move(p, move);
+            continue;
+        }
+
+        if (!(move & M_TACTICAL)) {
+            heap_append(sd->non_tactical_moves_heap, move);
+        }
+
+        /*
+         * Check extension
+         */
+
+        if (p->material[p->turn] > 0 && dbase_in_check(p, p->turn)) {
+            next_depth +=
+                (reduce_extensions) ? ExtendInCheck >> 1 : ExtendInCheck;
+        }
+
+        /*
+         * Recursively search this position. If depth is exhausted, use
+         * search_quies, otherwise use search_negascout.
+         */
+
+        if (next_depth < 0) {
+            tmp = -search_quies(sd, -beta, -talpha, 0);
+        } else if (bestm != M_NONE && !was_futile) {
+#if MP
+            tmp = -search_negascout(sd, -talpha - 1, -talpha, next_depth,
+                                    next_type, bestm != M_NONE);
+            if (tmp != ON_EVALUATION && tmp > talpha && tmp < beta) {
+                tmp = -search_negascout(sd, -beta, -tmp, next_depth,
+                                        node_type == PVNode ? PVNode : AllNode,
+                                        bestm != M_NONE);
+            }
+#else
+            tmp = -search_negascout(sd, -talpha - 1, -talpha, next_depth,
+                                    next_type);
+            if (tmp > talpha && tmp < beta) {
+                tmp = -search_negascout(sd, -beta, -tmp, next_depth,
+                                        node_type == PVNode ? PVNode : AllNode);
+            }
+#endif /* MP */
         } else {
-            if (!(move & M_TACTICAL)) {
-                heap_append(sd->non_tactical_moves_heap, move);
-            }
-
-            /*
-             * Check extension
-             */
-
-            if (p->material[p->turn] > 0 && dbase_in_check(p, p->turn)) {
-                next_depth +=
-                    (reduce_extensions) ? ExtendInCheck >> 1 : ExtendInCheck;
-            }
-
-            /*
-             * Recursively search this position. If depth is exhausted, use
-             * search_quies, otherwise use search_negascout.
-             */
-
-            if (next_depth < 0) {
-                tmp = -search_quies(sd, -beta, -talpha, 0);
-            } else if (bestm != M_NONE && !was_futile) {
 #if MP
-                tmp = -search_negascout(sd, -talpha - 1, -talpha, next_depth,
-                                        next_type, bestm != M_NONE);
-                if (tmp != ON_EVALUATION && tmp > talpha && tmp < beta) {
-                    tmp = -search_negascout(sd, -beta, -tmp, next_depth,
-                                            node_type == PVNode ? PVNode
-                                                                : AllNode,
-                                            bestm != M_NONE);
-                }
+            tmp = -search_negascout(sd, -beta, -talpha, next_depth, next_type,
+                                    bestm != M_NONE);
 #else
-                tmp = -search_negascout(sd, -talpha - 1, -talpha, next_depth,
-                                        next_type);
-                if (tmp > talpha && tmp < beta) {
-                    tmp = -search_negascout(sd, -beta, -tmp, next_depth,
-                                            node_type == PVNode ? PVNode
-                                                                : AllNode);
-                }
-#endif /* MP */
-            } else {
-#if MP
-                tmp = -search_negascout(sd, -beta, -talpha, next_depth,
-                                        next_type, bestm != M_NONE);
-#else
-                tmp = -search_negascout(sd, -beta, -talpha, next_depth,
-                                        next_type);
-#endif /* MP */
-            }
-
-            dbase_undo_move(p, move);
-
-            if (AbortSearch)
-                goto EXIT;
-
-#if MP
-            if (tmp == ON_EVALUATION) {
-                /*
-                 * This child is ON_EVALUATION. Remember move and
-                 * depth.
-                 */
-                heap_append(sd->deferred_heap, move);
-                heap_append(sd->deferred_heap,
-                            next_depth + DEFERRED_DEPTH_OFFSET);
-            } else {
-#endif /* MP */
-
-                /*
-                 * beta cutoff, enter move in Killer/Countermove table
-                 */
-
-                if (tmp >= beta) {
-                    if (!(move & M_TACTICAL)) {
-                        next_put_killer(sd, move);
-                        sd->counterTab[p->turn][lmove & 4095] = move;
-                    }
-                    search_store_result(sd, tmp, alpha, beta, move, depth,
-                                        threat);
-                    best = tmp;
-                    goto EXIT;
-                }
-
-                /*
-                 * Improvement on best move to date
-                 */
-
-                if (tmp > best) {
-                    best = tmp;
-                    bestm = move;
-                    was_futile = false;
-
-                    if (best > talpha) {
-                        talpha = best;
-                    }
-                }
-
-                next_type = CutNode;
-#if MP
-            }
+            tmp = -search_negascout(sd, -beta, -talpha, next_depth, next_type);
 #endif /* MP */
         }
+
+        dbase_undo_move(p, move);
+
+        if (AbortSearch)
+            goto EXIT;
+
+#if MP
+        if (tmp == ON_EVALUATION) {
+            /*
+             * This child is ON_EVALUATION. Remember move and
+             * depth.
+             */
+            heap_append(sd->deferred_heap, move);
+            heap_append(sd->deferred_heap, next_depth + DEFERRED_DEPTH_OFFSET);
+        } else {
+#endif /* MP */
+
+            /*
+             * beta cutoff, enter move in Killer/Countermove table
+             */
+
+            if (tmp >= beta) {
+                if (!(move & M_TACTICAL)) {
+                    next_put_killer(sd, move);
+                    sd->counterTab[p->turn][lmove & 4095] = move;
+                }
+                search_store_result(sd, tmp, alpha, beta, move, depth, threat);
+                best = tmp;
+                goto EXIT;
+            }
+
+            /*
+             * Improvement on best move to date
+             */
+
+            if (tmp > best) {
+                best = tmp;
+                bestm = move;
+                was_futile = false;
+
+                if (best > talpha) {
+                    talpha = best;
+                }
+            }
+
+            next_type = CutNode;
+#if MP
+        }
+#endif /* MP */
     }
 
 #if MP
