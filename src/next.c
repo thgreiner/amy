@@ -47,21 +47,22 @@
 #include "hashtable.h"
 #endif
 
+// clang-format off
 const char *search_phase_names[] = {
-        "HashMove",
-        "GenerateCaptures",
-        "GainingCapture",
-        "Killer1",
-        "Killer2",
-        "CounterMv",
-        "Killer3",
-        "GenerateRest",
-        "LoosingCapture",
-        "HistoryMoves",
-        "Done",
-        "GenerateQChecks",
-        "QChecks"
-};
+    "HashMove",
+    "GenerateCaptures",
+    "GainingCapture",
+    "Killer1",
+    "Killer2",
+    "CounterMv",
+    "Killer3",
+    "GenerateRest",
+    "LoosingCapture",
+    "HistoryMoves",
+    "Done",
+    "GenerateQChecks",
+    "QChecks"};
+// clang-format on
 
 SearchData *next_create_data(Position *p) {
     SearchData *sd = safe_calloc(1, sizeof(SearchData));
@@ -141,6 +142,44 @@ static inline void grow_data_heap(SearchData *sd) {
             perror("Cannot grow data_heap");
             exit(1);
         }
+    }
+}
+
+static int next_get_history_value(SearchData *sd, int mask) {
+    Position *p = sd->position;
+
+    int value = sd->history_tab[p->turn][mask];
+
+    if (sd->ply <= LOW_PLY_HISTORY_SIZE) {
+        value += sd->low_ply_history_tab[sd->ply - 1][mask] * 2 / (sd->ply + 1);
+    }
+
+    return value;
+}
+
+static const int max_history_value = 32767;
+
+/*
+ * Update the history entry with the given value.
+ */
+void next_update_history(SearchData *sd, int mask, int value) {
+    Position *p = sd->position;
+
+    if (value > max_history_value) {
+        value = max_history_value;
+    } else if (value < -max_history_value) {
+        value = -max_history_value;
+    }
+
+    sd->history_tab[p->turn][mask] +=
+        (int16_t)(value - ABS(value) * (sd->history_tab[p->turn][mask]) /
+                              max_history_value);
+
+    if (sd->ply <= LOW_PLY_HISTORY_SIZE) {
+        sd->low_ply_history_tab[sd->ply - 1][mask] +=
+            (int16_t)(value - ABS(value) *
+                                  (sd->low_ply_history_tab[sd->ply - 1][mask]) /
+                                  max_history_value);
     }
 }
 
@@ -274,7 +313,7 @@ move_t next_move(SearchData *sd) {
 #endif
         st->st_cm = M_NONE;
         if (lmove != M_NULL) {
-            move = sd->counterTab[p->turn][lmove & 4095];
+            move = sd->counter_tab[p->turn][lmove & 4095];
 
             if (move != M_NONE && move != st->st_hashmove &&
                 move != st->st_k1 && move != st->st_k2 &&
@@ -420,12 +459,13 @@ move_t next_move(SearchData *sd) {
         while (st->history_index > section->start) {
             unsigned int besti = section->start;
             int best =
-                sd->historyTab[p->turn][sd->moves_heap->data[besti] & 4095];
+                next_get_history_value(sd, sd->moves_heap->data[besti] & 4095);
 
             for (unsigned int i = section->start + 1; i < st->history_index;
                  i++) {
                 int hval =
-                    sd->historyTab[p->turn][sd->moves_heap->data[i] & 4095];
+                    next_get_history_value(sd, sd->moves_heap->data[i] & 4095);
+
                 if (hval > best) {
                     best = hval;
                     besti = i;
@@ -582,7 +622,7 @@ move_t next_evasion(SearchData *sd) {
 #endif
         st->st_cm = M_NONE;
         if (lmove != M_NULL) {
-            move = sd->counterTab[p->turn][lmove & 4095];
+            move = sd->counter_tab[p->turn][lmove & 4095];
 
             if (move != M_NONE && move != st->st_hashmove &&
                 move != st->st_k1 && move != st->st_k2 &&
@@ -755,12 +795,13 @@ move_t next_evasion(SearchData *sd) {
         while (st->history_index > section->start) {
             unsigned int besti = section->start;
             int best =
-                sd->historyTab[p->turn][sd->moves_heap->data[besti] & 4095];
+                next_get_history_value(sd, sd->moves_heap->data[besti] & 4095);
 
             for (unsigned int i = section->start + 1; i < st->history_index;
                  i++) {
                 int hval =
-                    sd->historyTab[p->turn][sd->moves_heap->data[i] & 4095];
+                    next_get_history_value(sd, sd->moves_heap->data[i] & 4095);
+
                 if (hval > best) {
                     best = hval;
                     besti = i;

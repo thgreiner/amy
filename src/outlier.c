@@ -39,7 +39,7 @@ static unsigned long node_counts[NUM_BUCKETS];
 static void outlier_update_counts(const unsigned long count) {
     unsigned long x = (count + 511) >> 10;
 
-    for (int b=0; b<NUM_BUCKETS; b++) {
+    for (int b = 0; b < NUM_BUCKETS; b++) {
         if (x == 0) {
             node_counts[b]++;
             break;
@@ -54,7 +54,7 @@ static bool outlier_is_over_p99(const unsigned long count) {
     unsigned long sum_exceeding = 0;
     unsigned long x = (count + 511) >> 10;
 
-    for (int b=0; b<NUM_BUCKETS; b++) {
+    for (int b = 0; b < NUM_BUCKETS; b++) {
         sum += node_counts[b];
         if (x == 0) {
             sum_exceeding += node_counts[b];
@@ -75,7 +75,7 @@ bool outlier_is_outlier(const unsigned long count) {
 }
 
 void outlier_reset(void) {
-    for (int b=0; b<NUM_BUCKETS; b++) {
+    for (int b = 0; b < NUM_BUCKETS; b++) {
         node_counts[b] = 0;
     }
 }
@@ -83,18 +83,17 @@ void outlier_reset(void) {
 void outlier_print_stats(void) {
     unsigned long sum = 0;
 
-    for (int b=0; b<NUM_BUCKETS; b++) {
+    for (int b = 0; b < NUM_BUCKETS; b++) {
         sum += node_counts[b];
     }
 
     unsigned long cum_sum = 0;
 
-    for (int b=0; b<NUM_BUCKETS && cum_sum < sum; b++) {
+    for (int b = 0; b < NUM_BUCKETS && cum_sum < sum; b++) {
         cum_sum += node_counts[b];
 
-        print(0, "  %2d %10lu %3d %% %3d %%\n",
-            b, cum_sum, utils_percentage(node_counts[b], sum),
-            utils_percentage(cum_sum, sum));
-
+        print(0, "  %2d %10lu %3d %% %3d %%\n", b, cum_sum,
+              utils_percentage(node_counts[b], sum),
+              utils_percentage(cum_sum, sum));
     }
 }

@@ -39,6 +39,8 @@
 #include "types.h"
 #include <stdbool.h>
 
+#define LOW_PLY_HISTORY_SIZE 4
+
 typedef enum {
     HashMove,
     GenerateCaptures,
@@ -85,8 +87,9 @@ typedef struct {
     int32_t *data_heap;
     unsigned int data_heap_size;
 
-    unsigned int counterTab[2][4096]; /* counter moves per side */
-    int16_t historyTab[2][4096];      /* history moves per side */
+    unsigned int counter_tab[2][4096]; /* counter moves per side */
+    int16_t history_tab[2][4096];      /* history moves per side */
+    int16_t low_ply_history_tab[LOW_PLY_HISTORY_SIZE][4096];
 
     int pv_save[64];
 
@@ -109,6 +112,7 @@ SearchData *next_create_data(Position *);
 void next_free_data(SearchData *);
 void next_enter_node(SearchData *);
 void next_leave_node(SearchData *);
+void next_update_history(SearchData *, int, int);
 int next_move(SearchData *);
 int next_evasion(SearchData *);
 int next_move_q(SearchData *, int);

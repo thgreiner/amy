@@ -46,7 +46,6 @@
 #include "mates.h"
 #include "neural_net.h"
 #include "next.h"
-#include "outlier.h"
 #include "probe.h"
 #include "random.h"
 #include "recog.h"
@@ -78,6 +77,9 @@
 #define NORMAL "\x1B[0m"
 
 #define DEFERRED_DEPTH_OFFSET 32768
+
+// Define this to get insights on fail-high nodes that take very long
+#undef FORENSICS
 
 /*
  * We use fractional ply extensions.
@@ -483,21 +485,6 @@ static int history_max = 0;
 static int history_min = 0;
 #endif
 
-const int max_history_value = 32767;
-
-/*
- * Update the history entry with the given value.
- */
-static void search_update_history(int16_t *entry, int value) {
-    if (value > max_history_value) {
-        value = max_history_value;
-    } else if (value < -max_history_value) {
-        value = -max_history_value;
-    }
-
-    *entry += (int16_t)(value - ABS(value) * (*entry) / max_history_value);
-}
-
 /*
  * Store the result of the full width search
  */
@@ -506,7 +493,6 @@ static void search_store_result(SearchData *sd, int score, int alpha, int beta,
     const Position *p = sd->position;
 
     if (!(move & M_TACTICAL) && score >= beta) {
-
         int bonus = depth / 5 + 1;
 
         if (bonus <= 0) {
@@ -516,11 +502,11 @@ static void search_store_result(SearchData *sd, int score, int alpha, int beta,
 
         int move_masked = move & 4095;
 
-        search_update_history(&sd->historyTab[p->turn][move_masked], bonus);
+        next_update_history(sd, move_masked, bonus);
 
 #ifdef DEBUG_HISTORY
-        if (sd->historyTab[p->turn][move_masked] > history_max) {
-            history_max = sd->historyTab[p->turn][move_masked];
+        if (history_tab[move_masked] > history_max) {
+            history_max = history_tab[move_masked];
             print(1, "history min = %d max = %d \r", history_min, history_max);
         }
 #endif
@@ -534,14 +520,11 @@ static void search_store_result(SearchData *sd, int score, int alpha, int beta,
                 int previous_move_masked =
                     sd->non_tactical_moves_heap->data[i] & 4095;
                 if (previous_move_masked != move_masked) {
-                    search_update_history(
-                        &sd->historyTab[p->turn][previous_move_masked], -bonus);
+                    next_update_history(sd, previous_move_masked, -bonus);
 
 #ifdef DEBUG_HISTORY
-                    if (sd->historyTab[p->turn][previous_move_masked] <
-                        history_min) {
-                        history_min =
-                            sd->historyTab[p->turn][previous_move_masked];
+                    if (history_tab[previous_move_masked] < history_min) {
+                        history_min = history_tab[previous_move_masked];
                         print(1, "history min = %d max = %d \r", history_min,
                               history_max);
                     }
@@ -657,6 +640,8 @@ static bool is_zugzwang_unlikely(Position *p) {
                                 p->mask[p->turn][Rook]) >= 2);
 }
 
+#ifdef FORENSICS
+#include "outlier.h"
 #include "safe_malloc.h"
 
 static void search_print_moves_leading_to_position(SearchData *sd) {
@@ -664,7 +649,7 @@ static void search_print_moves_leading_to_position(SearchData *sd) {
 
     move_t *history = safe_malloc(sd->ply * sizeof(move_t));
 
-    for (int i = sd->ply-1; i >=0; i--) {
+    for (int i = sd->ply - 1; i >= 0; i--) {
         move_t move = (p->actLog - 1)->gl_Move;
         history[i] = move;
 
@@ -675,7 +660,7 @@ static void search_print_moves_leading_to_position(SearchData *sd) {
         }
     }
 
-    for (int i=0; i <sd->ply; i++) {
+    for (int i = 0; i < sd->ply; i++) {
         char buffer[16];
 
         move_t move = history[i];
@@ -691,6 +676,8 @@ static void search_print_moves_leading_to_position(SearchData *sd) {
 
     free(history);
 }
+#endif
+
 /*
  * The main search_negascout routine with handles things like
  * search extensions, hash table lookup etc.
@@ -721,18 +708,19 @@ static int search_negascout(SearchData *sd, const int alpha, const int beta,
     bool threat = false;
     int next_type;
     bool was_futile = false;
-    unsigned int moves_tried = 0;
 #if FUTILITY
     int is_futile;
     int optimistic = 0;
+#endif
+#ifdef FORENSICS
+    unsigned int moves_tried = 0;
+    unsigned long nodes_at_start = TotalNodes;
 #endif
 
     next_enter_node(sd);
 
     sd->nodes_cnt++;
     TotalNodes++;
-
-    unsigned long nodes_at_start = TotalNodes;
 
     /* check for search termination */
     if (sd->master && search_terminate(sd)) {
@@ -850,7 +838,10 @@ static int search_negascout(SearchData *sd, const int alpha, const int beta,
         NMTry++;
 
         next_depth = depth - ReduceNullMove;
+
+#ifdef FORENSICS
         moves_tried++;
+#endif
 
         dbase_do_null(p);
         if (next_depth < 0) {
@@ -950,7 +941,9 @@ static int search_negascout(SearchData *sd, const int alpha, const int beta,
         if (move & M_CANY && !dbase_may_castle(p, move))
             continue;
 
+#ifdef FORENSICS
         moves_tried++;
+#endif
 
         /*
          * recapture extension
@@ -1117,7 +1110,7 @@ static int search_negascout(SearchData *sd, const int alpha, const int beta,
             if (tmp >= beta) {
                 if (!(move & M_TACTICAL)) {
                     next_put_killer(sd, move);
-                    sd->counterTab[p->turn][lmove & 4095] = move;
+                    sd->counter_tab[p->turn][lmove & 4095] = move;
                 }
                 search_store_result(sd, tmp, alpha, beta, move, depth, threat);
                 bestm = move;
@@ -1182,7 +1175,7 @@ static int search_negascout(SearchData *sd, const int alpha, const int beta,
         if (tmp >= beta) {
             if (!(move & M_TACTICAL)) {
                 next_put_killer(sd, move);
-                sd->counterTab[p->turn][lmove & 4095] = move;
+                sd->counter_tab[p->turn][lmove & 4095] = move;
             }
             search_store_result(sd, tmp, alpha, beta, move, depth, threat);
             bestm = move;
@@ -1226,10 +1219,12 @@ static int search_negascout(SearchData *sd, const int alpha, const int beta,
 
 EXIT:
 
+#ifdef FORENSICS
     unsigned long nodes_per_position = TotalNodes - nodes_at_start;
 
-    if (outlier_is_outlier(nodes_per_position) && sd->ply > 1 && nodes_per_position > 500000 && best >= beta && moves_tried > 1
-        && st->st_generated != HashMove) {
+    if (outlier_is_outlier(nodes_per_position) && sd->ply > 1 &&
+        nodes_per_position > 500000 && best >= beta && moves_tried > 1 &&
+        st->st_generated != HashMove) {
         // dbase_show_position(p);
         search_print_moves_leading_to_position(sd);
 
@@ -1245,13 +1240,17 @@ EXIT:
 
         if (best >= beta) {
             result = "fail-high";
-        } else if(best <=alpha) {
+        } else if (best <= alpha) {
             result = "fail-low";
         }
 
-        print(1, "Outlier position detected at ply=%d depth=%d result=%s best=%d moves_tried: %u phase: %s nodes=%lu\n",
-            sd->ply, depth, result, best, moves_tried, search_phase_names[st->st_generated], nodes_per_position);
+        print(1,
+              "Outlier position detected at ply=%d depth=%d result=%s best=%d "
+              "moves_tried: %u phase: %s nodes=%lu\n",
+              sd->ply, depth, result, best, moves_tried,
+              search_phase_names[st->st_generated], nodes_per_position);
     }
+#endif
 
     if (node_type == PVNode) {
         sd->pv_save[sd->ply] = bestm;
@@ -1369,7 +1368,9 @@ static void search_init(SearchData *sd) {
 
     HTry = HHit = STry = SHit = 0;
 
+#ifdef FORENSICS
     outlier_reset();
+#endif
 }
 
 // Marcin Ciura's gap sequence for shell sort
