@@ -47,6 +47,22 @@
 #include "hashtable.h"
 #endif
 
+const char *search_phase_names[] = {
+        "HashMove",
+        "GenerateCaptures",
+        "GainingCapture",
+        "Killer1",
+        "Killer2",
+        "CounterMv",
+        "Killer3",
+        "GenerateRest",
+        "LoosingCapture",
+        "HistoryMoves",
+        "Done",
+        "GenerateQChecks",
+        "QChecks"
+};
+
 SearchData *next_create_data(Position *p) {
     SearchData *sd = safe_calloc(1, sizeof(SearchData));
 
@@ -93,6 +109,7 @@ void next_enter_node(SearchData *sd) {
     st = ++(sd->current);
 
     st->st_phase = HashMove;
+    st->st_generated = 0;
 
     sd->ply++;
     sd->killer++;
@@ -139,6 +156,7 @@ move_t next_move(SearchData *sd) {
         print(9, "HashMove\n");
 #endif
         if (dbase_legal_move(p, st->st_hashmove)) {
+            st->st_generated = HashMove;
             st->st_phase = GenerateCaptures;
             return st->st_hashmove;
         } else {
@@ -211,6 +229,8 @@ move_t next_move(SearchData *sd) {
                 if (move == st->st_hashmove)
                     continue;
 
+                st->st_generated = GainingCapture;
+
                 return move;
             } else
                 break;
@@ -223,6 +243,7 @@ move_t next_move(SearchData *sd) {
 #endif
         st->st_k1 = M_NONE;
         if (move != st->st_hashmove && dbase_legal_move(p, move)) {
+            st->st_generated = Killer1;
             st->st_phase = Killer2;
             st->st_k1 = move;
 
@@ -237,6 +258,7 @@ move_t next_move(SearchData *sd) {
 #endif
         st->st_k2 = M_NONE;
         if (move != st->st_hashmove && dbase_legal_move(p, move)) {
+            st->st_generated = Killer2;
             st->st_phase = CounterMv;
             st->st_k2 = move;
 
@@ -257,6 +279,7 @@ move_t next_move(SearchData *sd) {
             if (move != M_NONE && move != st->st_hashmove &&
                 move != st->st_k1 && move != st->st_k2 &&
                 dbase_legal_move(p, move)) {
+                st->st_generated = CounterMv;
                 st->st_phase = Killer3;
                 st->st_cm = move;
 
@@ -281,6 +304,7 @@ move_t next_move(SearchData *sd) {
             if (move != st->st_hashmove && move != st->st_k1 &&
                 move != st->st_k2 && move != st->st_cm &&
                 dbase_legal_move(p, move)) {
+                st->st_generated = Killer3;
                 st->st_phase = LoosingCapture;
                 st->st_k3 = move;
 
@@ -314,6 +338,8 @@ move_t next_move(SearchData *sd) {
 
             if (move == st->st_hashmove)
                 continue;
+
+            st->st_generated = LoosingCapture;
 
             return move;
         }
@@ -419,6 +445,8 @@ move_t next_move(SearchData *sd) {
                 move == st->st_k2 || move == st->st_k3 || move == st->st_cm)
                 continue;
 
+            st->st_generated = HistoryMoves;
+
             return move;
         }
 
@@ -441,6 +469,7 @@ move_t next_evasion(SearchData *sd) {
         print(9, "HashMove\n");
 #endif
         if (dbase_legal_move(p, st->st_hashmove)) {
+            st->st_generated = HashMove;
             st->st_phase = GenerateCaptures;
 
             return st->st_hashmove;
@@ -508,6 +537,8 @@ move_t next_evasion(SearchData *sd) {
                 if (move == st->st_hashmove)
                     continue;
 
+                st->st_generated = GainingCapture;
+
                 return move;
             } else
                 break;
@@ -520,6 +551,7 @@ move_t next_evasion(SearchData *sd) {
 #endif
         st->st_k1 = M_NONE;
         if (move != st->st_hashmove && dbase_legal_move(p, move)) {
+            st->st_generated = Killer1;
             st->st_phase = Killer2;
             st->st_k1 = move;
 
@@ -534,6 +566,7 @@ move_t next_evasion(SearchData *sd) {
 #endif
         st->st_k2 = M_NONE;
         if (move != st->st_hashmove && dbase_legal_move(p, move)) {
+            st->st_generated = Killer2;
             st->st_phase = CounterMv;
             st->st_k2 = move;
 
@@ -554,6 +587,7 @@ move_t next_evasion(SearchData *sd) {
             if (move != M_NONE && move != st->st_hashmove &&
                 move != st->st_k1 && move != st->st_k2 &&
                 dbase_legal_move(p, move)) {
+                st->st_generated = CounterMv;
                 st->st_phase = Killer3;
                 st->st_cm = move;
 
@@ -578,7 +612,8 @@ move_t next_evasion(SearchData *sd) {
             if (move != st->st_hashmove && move != st->st_k1 &&
                 move != st->st_k2 && move != st->st_cm &&
                 dbase_legal_move(p, move)) {
-                st->st_phase = /* HistoryMoves; */ LoosingCapture;
+                st->st_generated = Killer3;
+                st->st_phase = LoosingCapture;
                 st->st_k3 = move;
 
                 return move;
@@ -609,6 +644,8 @@ move_t next_evasion(SearchData *sd) {
 
             if (move == st->st_hashmove)
                 continue;
+
+            st->st_generated = LoosingCapture;
 
             return move;
         }
@@ -742,6 +779,8 @@ move_t next_evasion(SearchData *sd) {
             if (move == st->st_hashmove || move == st->st_k1 ||
                 move == st->st_k2 || move == st->st_k3 || move == st->st_cm)
                 continue;
+
+            st->st_generated = HistoryMoves;
 
             return move;
         }

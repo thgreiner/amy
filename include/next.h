@@ -57,6 +57,7 @@ typedef enum {
 
 typedef struct {
     SearchPhase st_phase;
+    SearchPhase st_generated; // The SearchPhase that generated the last move
     move_t st_hashmove;
     move_t st_k1, st_k2, st_kl, st_cm, st_k3;
     unsigned int history_index;
@@ -101,6 +102,8 @@ typedef struct {
     uint16_t nrootmoves;
     uint16_t movenum;
 } SearchData;
+
+extern const char *search_phase_names[];
 
 SearchData *next_create_data(Position *);
 void next_free_data(SearchData *);

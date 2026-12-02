@@ -801,7 +801,7 @@ int nn_evaluate_position(Position *p) {
 static void nn_update_maxpos(Position *p, int score) {
     int material_balance = eval_material_balance(p);
     int pos_score = material_balance - score;
-    int scaled_pos_score = pos_score / 32;
+    int scaled_pos_score = (pos_score + 15) / 32;
 
     assert(scaled_pos_score < 32767);
 

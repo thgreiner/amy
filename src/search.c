@@ -46,6 +46,7 @@
 #include "mates.h"
 #include "neural_net.h"
 #include "next.h"
+#include "outlier.h"
 #include "probe.h"
 #include "random.h"
 #include "recog.h"
@@ -655,6 +656,41 @@ static bool is_zugzwang_unlikely(Position *p) {
                                 p->mask[p->turn][Bishop] |
                                 p->mask[p->turn][Rook]) >= 2);
 }
+
+#include "safe_malloc.h"
+
+static void search_print_moves_leading_to_position(SearchData *sd) {
+    Position *p = sd->position;
+
+    move_t *history = safe_malloc(sd->ply * sizeof(move_t));
+
+    for (int i = sd->ply-1; i >=0; i--) {
+        move_t move = (p->actLog - 1)->gl_Move;
+        history[i] = move;
+
+        if (move == M_NULL) {
+            dbase_undo_null(p);
+        } else {
+            dbase_undo_move(p, move);
+        }
+    }
+
+    for (int i=0; i <sd->ply; i++) {
+        char buffer[16];
+
+        move_t move = history[i];
+
+        if (move == M_NULL) {
+            print(1, "<null> ");
+            dbase_do_null(p);
+        } else {
+            print(1, "%s ", dbase_san(p, move, buffer));
+            dbase_do_move(p, move);
+        }
+    }
+
+    free(history);
+}
 /*
  * The main search_negascout routine with handles things like
  * search extensions, hash table lookup etc.
@@ -666,8 +702,7 @@ static bool is_zugzwang_unlikely(Position *p) {
  * See Jean-Christophe Weill, "The ABDADA Distributed Minimax-Search Algorithm"
  * ICCA Journal, Volume 19, No. 1, pp. 3-16
  */
-
-static int search_negascout(SearchData *sd, int alpha, int beta,
+static int search_negascout(SearchData *sd, const int alpha, const int beta,
                             const int depth, int node_type
 #if MP
                             ,
@@ -686,6 +721,7 @@ static int search_negascout(SearchData *sd, int alpha, int beta,
     bool threat = false;
     int next_type;
     bool was_futile = false;
+    unsigned int moves_tried = 0;
 #if FUTILITY
     int is_futile;
     int optimistic = 0;
@@ -695,6 +731,8 @@ static int search_negascout(SearchData *sd, int alpha, int beta,
 
     sd->nodes_cnt++;
     TotalNodes++;
+
+    unsigned long nodes_at_start = TotalNodes;
 
     /* check for search termination */
     if (sd->master && search_terminate(sd)) {
@@ -812,6 +850,7 @@ static int search_negascout(SearchData *sd, int alpha, int beta,
         NMTry++;
 
         next_depth = depth - ReduceNullMove;
+        moves_tried++;
 
         dbase_do_null(p);
         if (next_depth < 0) {
@@ -905,12 +944,13 @@ static int search_negascout(SearchData *sd, int alpha, int beta,
     /*
      * Search all legal moves
      */
-
     while ((move = incheck ? next_evasion(sd) : next_move(sd)) != M_NONE) {
         int next_depth = extend;
 
         if (move & M_CANY && !dbase_may_castle(p, move))
             continue;
+
+        moves_tried++;
 
         /*
          * recapture extension
@@ -1080,6 +1120,7 @@ static int search_negascout(SearchData *sd, int alpha, int beta,
                     sd->counterTab[p->turn][lmove & 4095] = move;
                 }
                 search_store_result(sd, tmp, alpha, beta, move, depth, threat);
+                bestm = move;
                 best = tmp;
                 goto EXIT;
             }
@@ -1144,6 +1185,7 @@ static int search_negascout(SearchData *sd, int alpha, int beta,
                 sd->counterTab[p->turn][lmove & 4095] = move;
             }
             search_store_result(sd, tmp, alpha, beta, move, depth, threat);
+            bestm = move;
             best = tmp;
             goto EXIT;
         }
@@ -1183,6 +1225,33 @@ static int search_negascout(SearchData *sd, int alpha, int beta,
     }
 
 EXIT:
+
+    unsigned long nodes_per_position = TotalNodes - nodes_at_start;
+
+    if (outlier_is_outlier(nodes_per_position) && sd->ply > 1 && nodes_per_position > 500000 && best >= beta && moves_tried > 1
+        && st->st_generated != HashMove) {
+        // dbase_show_position(p);
+        search_print_moves_leading_to_position(sd);
+
+        char best_move[16] = "<null>";
+
+        if (bestm != M_NONE && bestm != M_NULL) {
+            dbase_san(p, bestm, best_move);
+        }
+
+        print(1, "... %s    \n", best_move);
+
+        const char *result = "in-window";
+
+        if (best >= beta) {
+            result = "fail-high";
+        } else if(best <=alpha) {
+            result = "fail-low";
+        }
+
+        print(1, "Outlier position detected at ply=%d depth=%d result=%s best=%d moves_tried: %u phase: %s nodes=%lu\n",
+            sd->ply, depth, result, best, moves_tried, search_phase_names[st->st_generated], nodes_per_position);
+    }
 
     if (node_type == PVNode) {
         sd->pv_save[sd->ply] = bestm;
@@ -1299,6 +1368,8 @@ static void search_init(SearchData *sd) {
     /* Initialize scoring tables */
 
     HTry = HHit = STry = SHit = 0;
+
+    outlier_reset();
 }
 
 // Marcin Ciura's gap sequence for shell sort

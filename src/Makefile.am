@@ -8,7 +8,7 @@ noinst_PROGRAMS = nn_crosscheck bpd_analyze
 amy_core_sources = attack_map.c bitboard.c bpd.c bookup.c commands.c dbase.c \
                    eco.c hashtable.c heap.c intset_sorted.c init.c learn.c \
                    magic.c mates.c movedata.c mytb.cpp neural_net.c next.c \
-                   nn_extract.c pgn_read.c pgn_write.c probe.c random.c \
+                   nn_extract.c outlier.c pgn_read.c pgn_write.c probe.c random.c \
                    running_average.c recog.c search.c search_io.c \
                    state_machine.c swap.c time_ctl.c tree.c utils.c
 
