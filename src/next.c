@@ -632,17 +632,21 @@ move_t next_evasion(SearchData *sd) {
                 heap_append(sd->moves_heap, dbase_make_move(kp, to, 0));
         }
 
-        BitBoard sliding_attackers =
-            (p->mask[OPP(p->turn)][Bishop] | p->mask[OPP(p->turn)][Rook] |
-             p->mask[OPP(p->turn)][Queen]) &
-            p->atkFr[kp];
-
         BitBoard interpositions = 0;
 
-        while (sliding_attackers) {
-            int attacker_sq = bitboard_find_set_bit(sliding_attackers);
-            sliding_attackers &= sliding_attackers - 1;
-            interpositions = InterPath[kp][attacker_sq];
+        /*
+         * An interposition is only legal if a single slider checks
+         * the king: in a double check one piece cannot block both
+         * lines to the king, and a knight or pawn check cannot be
+         * blocked at all.
+         */
+        {
+            BitBoard checkers = p->atkFr[kp] & p->mask[OPP(p->turn)][0];
+
+            if (checkers && !(checkers & (checkers - 1)) &&
+                (checkers & p->slidingPieces))
+                interpositions =
+                    InterPath[kp][bitboard_find_set_bit(checkers)];
         }
 
         BitBoard non_pawns = (p->mask[p->turn][0] & ~p->mask[p->turn][King]) &
