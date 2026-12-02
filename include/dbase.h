@@ -179,7 +179,7 @@ move_t dbase_parse_san_list(char *, Color, move_t *, int, int *);
 char *dbase_make_epd(Position *);
 void dbase_show_position(Position *);
 
-Position *dbase_create_position_from_epd(char *);
+Position *dbase_create_position_from_epd(const char *);
 Position *dbase_initial_position(void);
 Position *dbase_clone_position(const Position *src);
 void dbase_free_position(Position *);

@@ -645,8 +645,7 @@ move_t next_evasion(SearchData *sd) {
 
             if (checkers && !(checkers & (checkers - 1)) &&
                 (checkers & p->slidingPieces))
-                interpositions =
-                    InterPath[kp][bitboard_find_set_bit(checkers)];
+                interpositions = InterPath[kp][bitboard_find_set_bit(checkers)];
         }
 
         BitBoard non_pawns = (p->mask[p->turn][0] & ~p->mask[p->turn][King]) &

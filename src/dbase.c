@@ -2010,7 +2010,7 @@ int badmove[MAX_EPD_MOVES];
 /**
  * Read a position from an EPD string.
  */
-static void dbase_read_epd(Position *p, char *x) {
+static void dbase_read_epd(Position *p, const char *epd) {
     int rk = 7, fl = 0;
     int i;
     char *ops[MAX_EPD_OPS];
@@ -2020,10 +2020,9 @@ static void dbase_read_epd(Position *p, char *x) {
     /* Make a copy of the input string, since it will be destroyed
      * due to the use of strtok, sorry :-)
      */
-
-    line = safe_malloc(strlen(x) + 1);
-    strcpy(line, x);
-    x = line;
+    line = safe_malloc(strlen(epd) + 1);
+    strcpy(line, epd);
+    char *ptr = line;
 
     for (i = 0; i < 64; i++)
         p->piece[i] = Neutral;
@@ -2031,7 +2030,7 @@ static void dbase_read_epd(Position *p, char *x) {
 
     /* scan piece placement */
     while (rk >= 0) {
-        switch (*x) {
+        switch (*ptr) {
         case '1':
         case '2':
         case '3':
@@ -2040,7 +2039,7 @@ static void dbase_read_epd(Position *p, char *x) {
         case '6':
         case '7':
         case '8':
-            fl += (*x) - '0';
+            fl += (*ptr) - '0';
             break;
         case '-':
             fl += 1;
@@ -2112,54 +2111,54 @@ static void dbase_read_epd(Position *p, char *x) {
         case ' ':
             rk = -1;
         }
-        x++;
+        ptr++;
     }
 
     /* scan p->turn to move */
-    if (*x == 'w') {
+    if (*ptr == 'w') {
         p->turn = White;
     } else {
         p->turn = Black;
     }
 
     /* skip white space */
-    while (*(++x) == ' ')
+    while (*(++ptr) == ' ')
         ;
 
     /* scan castling status */
     p->castle = 0;
-    if (*x != '-') {
-        if (*x == 'K') {
+    if (*ptr != '-') {
+        if (*ptr == 'K') {
             p->castle |= CastleMask[White][0];
-            x++;
+            ptr++;
         }
-        if (*x == 'Q') {
+        if (*ptr == 'Q') {
             p->castle |= CastleMask[White][1];
-            x++;
+            ptr++;
         }
-        if (*x == 'k') {
+        if (*ptr == 'k') {
             p->castle |= CastleMask[Black][0];
-            x++;
+            ptr++;
         }
-        if (*x == 'q') {
+        if (*ptr == 'q') {
             p->castle |= CastleMask[Black][1];
-            x++;
+            ptr++;
         }
     }
 
     /* skip white space */
-    while (*(++x) == ' ')
+    while (*(++ptr) == ' ')
         ;
 
     /* scan enpassant status */
     p->enPassant = 0;
-    if (*x != '-') {
-        p->enPassant = (int8_t)(*x - 'a' + ((*(x + 1) - '1') << 3));
-        x++;
+    if (*ptr != '-') {
+        p->enPassant = (int8_t)(*ptr - 'a' + ((*(ptr + 1) - '1') << 3));
+        ptr++;
     }
 
     /* skip white space */
-    while (*(++x) == ' ')
+    while (*(++ptr) == ' ')
         ;
 
     dbase_recalc_attacks(p);
@@ -2167,7 +2166,7 @@ static void dbase_read_epd(Position *p, char *x) {
     p->ply = 0;
 
     i = 0;
-    ops[i] = strtok(x, ";");
+    ops[i] = strtok(ptr, ";");
     while (ops[i]) {
         i++;
         if (i >= MAX_EPD_OPS)
@@ -2350,7 +2349,7 @@ bool dbase_is_passed(const Position *p, int sq, int side) {
  * Create a position from an EPD
  */
 
-Position *dbase_create_position_from_epd(char *epd) {
+Position *dbase_create_position_from_epd(const char *epd) {
     Position *p = safe_calloc(1, sizeof(Position));
     p->gameLogSize = INITIAL_GAME_LOG_SIZE;
     p->gameLog = safe_calloc(p->gameLogSize, sizeof(GameLog));

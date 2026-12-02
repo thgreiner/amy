@@ -62,11 +62,13 @@
  *     it must not emit interpositions against either checker.
  */
 
-#include "intset_sorted.h"
-#include "inline.h"
-#include "next.h"
 #include "test_next.h"
+#include "dbase.h"
+#include "inline.h"
+#include "intset_sorted.h"
+#include "next.h"
 #include "tests.h"
+#include "utils.h"
 
 #include <assert.h>
 #include <stdio.h>
@@ -186,7 +188,8 @@ static void test_next_evasion_position(char *epd) {
     collect_generated(sd, next_evasion, &generated, epd);
     next_free_data(sd);
 
-    check_subset(epd, "generated move is not pseudo-legal", &generated, &pseudo);
+    check_subset(epd, "generated move is not pseudo-legal", &generated,
+                 &pseudo);
     check_subset(epd, "legal evasion not generated", &legal, &generated);
 
     dbase_free_position(p);
@@ -216,7 +219,8 @@ static void test_next_evasion_position_strict(char *epd) {
     collect_generated(sd, next_evasion, &generated, epd);
     next_free_data(sd);
 
-    check_subset(epd, "generated move is not pseudo-legal", &generated, &pseudo);
+    check_subset(epd, "generated move is not pseudo-legal", &generated,
+                 &pseudo);
     check_equal_sets(epd, &generated, &legal);
 
     dbase_free_position(p);
@@ -307,8 +311,7 @@ static void test_next_evasion_double_check(void) {
      * the (illegal) rook interposition Rb2 against the rook check,
      * even though the knight keeps checking the king.
      */
-    test_next_evasion_position_strict(
-        "7k/8/8/8/3n4/8/r3KN2/1R6 w - - 0 1");
+    test_next_evasion_position_strict("7k/8/8/8/3n4/8/r3KN2/1R6 w - - 0 1");
 }
 
 static void test_next_evasion_double_check_sliders(void) {
@@ -329,8 +332,7 @@ static void test_next_evasion_double_check_sliders(void) {
      * interpositions Nf2 and Rf2 against the bishop check, even
      * though the rook on h1 kept checking the king.
      */
-    test_next_evasion_position_strict(
-        "5R2/8/8/k7/7b/8/8/3NK2r w - - 0 1");
+    test_next_evasion_position_strict("5R2/8/8/k7/7b/8/8/3NK2r w - - 0 1");
 
     /*
      * Same case, rook variant: the rook on a5 and the bishop on g8
@@ -351,13 +353,100 @@ static void test_next_evasion_double_check_sliders(void) {
      * interpositions Rb3 and Rc4 against the bishop check, even
      * though the rook on a5 kept checking the king.
      */
-    test_next_evasion_position_strict(
-        "6b1/8/8/r6/1R6/8/K7/N6k w - - 0 1");
+    test_next_evasion_position_strict("6b1/8/8/r6/1R6/8/K7/N6k w - - 0 1");
 }
+
+static unsigned long test_next_search_fully(SearchData *sd, int depth) {
+    if (depth == 0)
+        return 1;
+
+    unsigned long count = 0;
+
+    next_enter_node(sd);
+
+    Position *p = sd->position;
+    bool incheck = dbase_in_check(p, p->turn);
+    move_t move;
+
+    while ((move = incheck ? next_evasion(sd) : next_move(sd)) != M_NONE) {
+        if (move & M_CANY && !dbase_may_castle(p, move))
+            continue;
+
+        /*
+        for (int i = 0; i < (10 - depth); i++) {
+            char buffer[16];
+
+            print_no_log(1, "  ");
+            print_no_log(1, "%s\n", dbase_san(sd->position, move, buffer));
+        }
+        */
+
+        dbase_do_move(p, move);
+
+        if (!dbase_in_check(p, OPP(p->turn))) {
+            count += test_next_search_fully(sd, depth - 1);
+        }
+
+        dbase_undo_move(p, move);
+    }
+
+    next_leave_node(sd);
+
+    return count;
+}
+
+static const char *PERFT_POSITIONS[] = {
+    "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -",
+    "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq -",
+    "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - -",
+    "r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq -",
+    "rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ -",
+    "r4rk1/1pp1qppp/p1np1n2/2b1p1B1/2B1P1b1/P1NP1N2/1PP1QPPP/R4RK1 w - -",
+    "8/3k4/6N1/8/2N3N1/3K4/8/8 w - -",
+    "8/3k3b/6N1/8/2N3N1/3K4/8/8 w - - ",
+    "5k2/8/2R2K2/8/8/8/8/8 w - -",
+    "rnbqkbnr/ppp1p1pp/8/3pPp2/8/8/PPPP1PPP/RNBQKBNR w KQkq d6"};
+
+static const unsigned long expected_visits[][7] = {
+    {1, 20, 400, 8902, 197281, 4865609, 119060324},
+    {1, 48, 2039, 97862, 4085603, 193690690, 8031647685UL},
+    {1, 14, 191, 2812, 43238, 674624, 11030083},
+    {1, 6, 264, 9467, 422333, 15833292, 706045033},
+    {1, 44, 1486, 62379, 2103487, 89941194, 3048196529},
+    {1, 46, 2079, 89890, 3894594, 164075551, 6923051137},
+    {1, 27, 164, 4185, 19132, 471178, 2496867},
+    {1, 21, 161, 3288, 25206, 528832, 5131014},
+    {1, 16, 40, 771, 2876, 57307, 219980},
+    {1, 31, 704, 21542, 519896, 16284091, 416503988}};
+
+static void test_next_perft(int max_depth) {
+    for (unsigned long i = 0; i < sizeof(PERFT_POSITIONS) / sizeof(char *);
+         i++) {
+        const char *epd = PERFT_POSITIONS[i];
+
+        Position *p = dbase_create_position_from_epd(epd);
+        SearchData *sd = next_create_data(p);
+
+        for (int depth = 1; depth < max_depth; depth++) {
+            unsigned long visits = test_next_search_fully(sd, depth);
+
+            assert(visits == expected_visits[i][depth]);
+
+            print(0, "    Perft postiton %2d to depth %d count = %12llu OK\n",
+                  i + 1, depth, visits);
+        }
+
+        next_free_data(sd);
+        dbase_free_position(p);
+    }
+}
+
+static void test_next_perft_shallow(void) { test_next_perft(5); }
 
 void test_all_next(void) {
     RUN_TEST(test_next_move);
     RUN_TEST(test_next_evasion);
     RUN_TEST(test_next_evasion_double_check);
     RUN_TEST(test_next_evasion_double_check_sliders);
+    RUN_TEST(test_next_perft_shallow);
 }
