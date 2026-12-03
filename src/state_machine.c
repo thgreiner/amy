@@ -35,6 +35,7 @@
 
 #include <stdio.h>
 
+#include "bpd.h"
 #include "commands.h"
 #include "dbase.h"
 #include "pgn_write.h"
@@ -145,6 +146,8 @@ void state_machine_run(void) {
 
             if (SelfPlayMode) {
                 pgn_save_game(CurrentPosition, "selfplay.pgn", true);
+                bpd_log_game_result(gameend);
+
                 if (AutoSave) {
                     pgn_save_game(CurrentPosition, AutoSaveFileName, false);
                 }

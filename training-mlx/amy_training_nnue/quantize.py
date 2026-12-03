@@ -516,12 +516,14 @@ class QuantizedNet:
             # (n_sel, H1); the bias adds along axis 1.
             h1q = acc[sel] @ ph.h1_w.T + ph.h1_b[None, :]  # 64*8192 units
             h1q = np.where(h1q <= 0, 0, h1q)
+            h1unscaled = np.where(h1q > SCALE_H1, SCALE_H1, h1q)
             h1q = np.where(h1q > SCALE_H1, SCALE_INPUT, (h1q + SCALE_HALF) // SCALE)
             h1q = h1q.astype(np.int32)
             h1[sel] = h1q
 
             # hidden layer 2 of this phase
             h2q = h1q @ ph.h2_w.T + ph.h2_b[None, :]  # 8192*64 units
+            h2q += h1unscaled
             h2q = np.where(h2q <= 0, 0, h2q)
             # neural_net.c clamps with >= here (vs > for hidden layer 1).
             h2q = np.where(

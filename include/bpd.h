@@ -62,6 +62,8 @@ typedef enum {
     PN_EN_PASSANT
 } PieceNibble;
 
+typedef enum { BR_UNKNOWN, BR_DRAW, BR_WHITE_WIN, BR_BLACK_WIN } BpdResult;
+
 /*
  * Binary representation of a chess position.
  *
@@ -81,6 +83,7 @@ typedef struct {
     uint64_t pos[4]; /* the position as 64 nibbles */
     int32_t score;   /* the score of the position */
     uint8_t turn;    /* side to move: 0 == white, 1 == black */
+    uint8_t result;  /* end result */
 } BinaryPosition;
 
 /*
@@ -113,6 +116,12 @@ void bpd_log_evaluation(const Position *, int);
  * registered with atexit() to make sure the last records are not lost.
  */
 void bpd_flush_log(void);
+
+/*
+ * Mark all buffered evaluation with the provided result and flush
+ * the log file.
+ */
+void bpd_log_game_result(const char *);
 
 /*
  * Create the cross-implementation test data for the nnue project: one

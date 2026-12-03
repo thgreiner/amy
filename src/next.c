@@ -151,7 +151,7 @@ static int next_get_history_value(SearchData *sd, int mask) {
     int value = sd->history_tab[p->turn][mask];
 
     if (sd->ply <= LOW_PLY_HISTORY_SIZE) {
-        value += sd->low_ply_history_tab[sd->ply - 1][mask] * 2 / (sd->ply + 1);
+        value += sd->low_ply_history_tab[sd->ply - 1][mask] * 8 / (2 * sd->ply + 1);
     }
 
     return value;
@@ -448,6 +448,11 @@ move_t next_move(SearchData *sd) {
             heap_append(sd->moves_heap, dbase_make_move(fr, to, M_PAWND));
         }
 
+        grow_data_heap(sd);
+        for (unsigned int j = section->start; j < section->end; j++) {
+            sd->data_heap[j] = next_get_history_value(sd, sd->moves_heap->data[j] & 4095);
+        }
+
         st->history_index = section->end;
         st->st_phase = HistoryMoves;
     }
@@ -458,13 +463,11 @@ move_t next_move(SearchData *sd) {
 #endif
         while (st->history_index > section->start) {
             unsigned int besti = section->start;
-            int best =
-                next_get_history_value(sd, sd->moves_heap->data[besti] & 4095);
+            int best = sd->data_heap[besti];
 
             for (unsigned int i = section->start + 1; i < st->history_index;
                  i++) {
-                int hval =
-                    next_get_history_value(sd, sd->moves_heap->data[i] & 4095);
+                int hval = sd->data_heap[i];
 
                 if (hval > best) {
                     best = hval;
@@ -479,6 +482,8 @@ move_t next_move(SearchData *sd) {
                 int tmp = sd->moves_heap->data[st->history_index];
                 sd->moves_heap->data[st->history_index] = move;
                 sd->moves_heap->data[besti] = tmp;
+
+                sd->data_heap[besti] = sd->data_heap[st->history_index];
             }
 
             if (move == st->st_hashmove || move == st->st_k1 ||
@@ -783,6 +788,11 @@ move_t next_evasion(SearchData *sd) {
             heap_append(sd->moves_heap, dbase_make_move(fr, to, M_PAWND));
         }
 
+        grow_data_heap(sd);
+        for (unsigned int j = section->start; j < section->end; j++) {
+            sd->data_heap[j] = next_get_history_value(sd, sd->moves_heap->data[j] & 4095);
+        }
+
         st->history_index = section->end;
         st->st_phase = HistoryMoves;
     }
@@ -794,13 +804,11 @@ move_t next_evasion(SearchData *sd) {
 #endif
         while (st->history_index > section->start) {
             unsigned int besti = section->start;
-            int best =
-                next_get_history_value(sd, sd->moves_heap->data[besti] & 4095);
+            int best = sd->data_heap[besti];
 
             for (unsigned int i = section->start + 1; i < st->history_index;
                  i++) {
-                int hval =
-                    next_get_history_value(sd, sd->moves_heap->data[i] & 4095);
+                int hval = sd->data_heap[i];
 
                 if (hval > best) {
                     best = hval;
@@ -815,6 +823,8 @@ move_t next_evasion(SearchData *sd) {
                 int tmp = sd->moves_heap->data[st->history_index];
                 sd->moves_heap->data[st->history_index] = move;
                 sd->moves_heap->data[besti] = tmp;
+
+                sd->data_heap[besti] = sd->data_heap[st->history_index];
             }
 
             if (move == st->st_hashmove || move == st->st_k1 ||

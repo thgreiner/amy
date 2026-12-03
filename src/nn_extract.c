@@ -49,6 +49,8 @@
 #include "dbase.h"
 #include "init.h"
 
+#include <math.h>
+#include <stdint.h>
 #include <string.h>
 
 /*
@@ -125,6 +127,43 @@ static bool bpd_record_valid(const BinaryPosition *bp) {
     return white_kings == 1 && black_kings == 1;
 }
 
+// Determines the importance of the actual game result
+static const double lambda = 0.93;
+static const double scale = 10000;
+
+static int32_t nn_score(BinaryPosition *p) {
+    int correction = 0;
+
+    switch (p->result) {
+    case BR_WHITE_WIN:
+        correction = 1;
+        break;
+    case BR_BLACK_WIN:
+        correction = -1;
+        break;
+    case BR_DRAW:
+        correction = 0;
+        break;
+    default:
+        return p->score;
+    }
+
+    if (p->turn) {
+        correction = -correction;
+    }
+
+    // Apply correction in "tanh" space and project back to raw score
+    double corrected_score = scale * atanh(lambda * tanh(p->score / scale) +
+                                           (1.0 - lambda) * correction);
+
+#ifdef DEBUG
+    printf("p->result: %d  p->score: %d  p->turn: %d  out: %d\n", p->result,
+           p->score, p->turn, (int)corrected_score);
+#endif
+
+    return (int32_t)round(corrected_score);
+}
+
 void nn_export_constants(NnExtractConstants *out) {
     out->n_features = N_FEATURES;
     out->n_pawn_features = N_PAWN_FEATURES;
@@ -195,7 +234,7 @@ int nn_extract_features(const uint8_t *data, size_t n_records, int32_t *feat_w,
         }
 
         turn[i] = bp.turn;
-        score[i] = bp.score;
+        score[i] = nn_score(&bp);
         nn_phase_masks(p, pm);
         valid[i] = 1;
         n_valid++;

@@ -53,6 +53,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "bpd.h"
 #include "dbase.h"
@@ -71,7 +72,7 @@ static_assert(sizeof(BinaryPosition) == 40,
  * Initial size of the game history, mirroring dbase.c.
  */
 #define BPD_INITIAL_GAME_LOG_SIZE 40
-#define BPD_LOG_BUFFER_SIZE 256
+#define BPD_LOG_BUFFER_SIZE 2048
 #define BPD_LOG_FILE_NAME "evaluation_log.bin"
 
 /*
@@ -203,6 +204,24 @@ void bpd_log_evaluation(const Position *p, int score) {
 
     if (++log_index == BPD_LOG_BUFFER_SIZE && !bpd_write_log())
         log_disabled = true;
+}
+
+void bpd_log_game_result(const char *result_str) {
+    BpdResult result = BR_UNKNOWN;
+
+    if (strncmp(result_str, "1/2-1/2", 7) == 0) {
+        result = BR_DRAW;
+    } else if (strncmp(result_str, "1-0", 3) == 0) {
+        result = BR_WHITE_WIN;
+    } else if (strncmp(result_str, "0-1", 3) == 0) {
+        result = BR_BLACK_WIN;
+    }
+
+    for (int i = 0; i < log_index; i++) {
+        log_buffer[i].result = (int8_t)result;
+    }
+
+    bpd_write_log();
 }
 
 void bpd_flush_log(void) {

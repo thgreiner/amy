@@ -36,6 +36,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+const char *results_str[] = {"*", "1/2-1/2", "1-0", "0-1"};
+
 static int count_non_pawn(BinaryPosition *pos) {
     int non_pawn = 0;
     for (int i = 0; i < 4; i++) {
@@ -129,6 +131,8 @@ static void analyze(const char *file_name) {
     size_t max_count = 0;
     tree_node_t *database = NULL;
 
+    size_t result[4] = {0, 0, 0, 0};
+
     for (;;) {
         BinaryPosition pos;
         size_t items_read = fread(&pos, sizeof(BinaryPosition), 1, fin);
@@ -160,10 +164,24 @@ static void analyze(const char *file_name) {
             max_count = *entry;
         }
 
+        int r = pos.result;
+
+        if (r < 0 || r > 3) {
+            printf("Illegal result %d\n", r);
+        } else {
+            result[r]++;
+        }
+
         free(entry);
     }
 
-    printf("Total positions: %lu\n", total_positions);
+    printf("Total positions: %lu\n\n", total_positions);
+
+    for (int i = 0; i < 4; i++) {
+        printf("  Result: %7s Count: %lu\n", results_str[i], result[i]);
+    }
+
+    printf("\n");
 
     create_histogram(database, max_count);
 }

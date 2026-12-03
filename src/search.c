@@ -647,6 +647,10 @@ static bool is_zugzwang_unlikely(Position *p) {
 static void search_print_moves_leading_to_position(SearchData *sd) {
     Position *p = sd->position;
 
+    if (sd->ply == 0) {
+        return;
+    }
+
     move_t *history = safe_malloc(sd->ply * sizeof(move_t));
 
     for (int i = sd->ply - 1; i >= 0; i--) {
@@ -714,7 +718,7 @@ static int search_negascout(SearchData *sd, const int alpha, const int beta,
 #endif
 #ifdef FORENSICS
     unsigned int moves_tried = 0;
-    unsigned long nodes_at_start = TotalNodes;
+    unsigned long nodes_at_start = sd->nodes_cnt + sd->qnodes_cnt;
 #endif
 
     next_enter_node(sd);
@@ -1220,7 +1224,7 @@ static int search_negascout(SearchData *sd, const int alpha, const int beta,
 EXIT:
 
 #ifdef FORENSICS
-    unsigned long nodes_per_position = TotalNodes - nodes_at_start;
+    unsigned long nodes_per_position = sd->nodes_cnt + sd->qnodes_cnt - nodes_at_start;
 
     if (outlier_is_outlier(nodes_per_position) && sd->ply > 1 &&
         nodes_per_position > 500000 && best >= beta && moves_tried > 1 &&

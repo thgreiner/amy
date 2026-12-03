@@ -148,11 +148,14 @@ class NnueNet(nn.Module):
             0.0,
             1.0,
         )  # (B, P, H1)
-        h2 = mx.clip(
-            mx.einsum("bpj,pjv->bpv", h1, self.h2_w) + self.h2_b,
+        h2 = mx.einsum("bpj,pjv->bpv", h1, self.h2_w) + self.h2_b # (B, P, H2)
+
+        # residual connection and clip
+        h2 = mx.clip(h1 + h2,
             0.0,
             1.0,
-        )  # (B, P, H2)
+        )
+
         return mx.einsum("bpv,pv->bp", h2, self.out_w) + self.out_b  # (B, P)
 
     def __call__(

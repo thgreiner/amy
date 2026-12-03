@@ -681,8 +681,10 @@ int nn_compute_score(Position *p) {
     for (int i = 0; i < HIDDEN_1_SIZE; i++) {
         if (hidden_layer_1_q[i] <= 0) {
             hidden_layer_1_q16[i] = 0;
+            hidden_layer_1_q[i] = 0;
         } else if (hidden_layer_1_q[i] > SCALE_H1) {
             hidden_layer_1_q16[i] = SCALE_INPUT;
+            hidden_layer_1_q[i] = SCALE_H1;
         } else {
             hidden_layer_1_q16[i] =
                 (int16_t)((hidden_layer_1_q[i] + SCALE_HALF) / SCALE);
@@ -702,6 +704,11 @@ int nn_compute_score(Position *p) {
     int32_t hidden_layer_2_q[HIDDEN_2_SIZE];
     memcpy(hidden_layer_2_q, hidden_layer_2_bias_q[phase],
            HIDDEN_2_SIZE * sizeof(int32_t));
+
+    // residual connection
+    for (int i=0; i< HIDDEN_2_SIZE; i++) {
+        hidden_layer_2_q[i] += hidden_layer_1_q[i];
+    }
 
     for (int i = 0; i < HIDDEN_2_SIZE; i++) {
         for (int j = 0; j < HIDDEN_1_SIZE; j++) {
