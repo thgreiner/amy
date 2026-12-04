@@ -183,6 +183,12 @@ class NnueNet(nn.Module):
         for name in WEIGHT_NAMES:
             setattr(self, name, mx.clip(getattr(self, name), -bound, bound))
 
+    def decay_weights(self, weight_decay: float = 0.0) -> None:
+        """Hand-rolled weight decay for the optimizers that don't support it."""
+        decay = 1.0 - weight_decay
+        for name in WEIGHT_NAMES:
+            setattr(self, name, decay * getattr(self, name))
+
     # ------------------------------------------------------------------
     # (de)serialization
     # ------------------------------------------------------------------

@@ -216,7 +216,12 @@ def train(config: TrainConfig) -> Path:
     train_idx, val_idx = ds.split(config.val_fraction, config.seed)
     print(f"train {len(train_idx)} / val {len(val_idx)}")
 
-    opt = mxopt.AdamW(learning_rate=config.lr, weight_decay=config.weight_decay)
+    # opt = mxopt.AdamW(learning_rate=config.lr, weight_decay=config.weight_decay)
+    # opt = mxopt.SGD(learning_rate=config.lr, weight_decay=config.weight_decay,
+    #                 dampening=0.0,
+    #                 momentum=0.95, nesterov=True)
+    opt = mxopt.Adamax(learning_rate=config.lr)
+
     loss_and_grad_fn = nn.value_and_grad(model, _loss)
 
     bound = config.weight_bound
@@ -229,6 +234,9 @@ def train(config: TrainConfig) -> Path:
 
         if bound is not None:
             model.clip_weights(bound)
+
+        if config.weight_decay != 0.0:
+            model.decay_weights(config.lr * config.weight_decay)
 
         return loss
 
