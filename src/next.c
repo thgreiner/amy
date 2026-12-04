@@ -888,7 +888,7 @@ static void next_generate_qcaptures(SearchData *sd, int alpha) {
         }
     }
 
-    score = eval_material_balance(p) + p->maxpos_state.maxpos;
+    score = eval_material_balance(p) + p->maxpos_state[p->turn].maxpos;
 
     if (score + Value[Queen] <= alpha)
         return;

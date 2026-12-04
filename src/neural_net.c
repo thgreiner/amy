@@ -200,10 +200,11 @@ static NnLoadWeightsResult nn_load_weights(const char *);
  * Do the pre-search initialization of evaluation.
  */
 void nn_eval_init(Position *p) {
-    p->maxpos_state.maxpos = MaxPosInit;
-
-    ra_init(&p->maxpos_state.ra_pos, 0);
-    ra_init(&p->maxpos_state.ra_pos_sq, 0);
+    for (int turn=0; turn < 2; turn++) {
+        p->maxpos_state[turn].maxpos = MaxPosInit;
+        ra_init(&p->maxpos_state[turn].ra_pos, 0);
+        ra_init(&p->maxpos_state[turn].ra_pos_sq, 1000);
+    }
 
     nn_eval_in_window = 0;
     nn_eval_outside_window = 0;
@@ -806,31 +807,34 @@ int nn_evaluate_position(Position *p) {
  * interval.
  */
 static void nn_update_maxpos(Position *p, int score) {
+    MaxPosState *state = &p->maxpos_state[p->turn];
+
     int material_balance = eval_material_balance(p);
     int pos_score = material_balance - score;
     int scaled_pos_score = (pos_score + 15) / 32;
 
     assert(scaled_pos_score < 32767);
 
-    int avg_pos = ra_update(&p->maxpos_state.ra_pos, scaled_pos_score);
-    int avg_pos_sq = ra_update(&p->maxpos_state.ra_pos_sq,
+    int avg_pos = ra_update(&state->ra_pos, scaled_pos_score);
+    int avg_pos_sq = ra_update(&state->ra_pos_sq,
                                scaled_pos_score * scaled_pos_score);
 
     assert(avg_pos_sq >= 0);
 
     int variance = avg_pos_sq - avg_pos * avg_pos;
     int stddev = int_sqrt(variance);
+    int offset = avg_pos * 32;
 
     int minimal_max_pos = MAX(1000, ABS(pos_score));
-    p->maxpos_state.maxpos = MAX(64 * stddev, minimal_max_pos);
+    state->maxpos = MAX(offset + 64 * stddev, minimal_max_pos);
 
 #ifdef DEBUG
     static int output = 0;
 
     if (output == 0) {
-        for (int i = 0; i < p->maxpos_state.maxpos; i += 100)
+        for (int i = 0; i < state.maxpos; i += 100)
             print_no_log(1, " ");
-        print_no_log(1, "%d  \r", p->maxpos_state.maxpos);
+        print_no_log(1, "%d  \r", state.maxpos);
     }
 
     output = (output + 1) & 1023;

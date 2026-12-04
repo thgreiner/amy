@@ -916,7 +916,7 @@ static int search_negascout(SearchData *sd, const int alpha, const int beta,
 #if FUTILITY
     is_futile = !incheck && !threat && alpha < CMLIMIT && alpha > -CMLIMIT;
     if (is_futile) {
-        optimistic = eval_material_balance(p) + p->maxpos_state.maxpos;
+        optimistic = eval_material_balance(p) + p->maxpos_state[p->turn].maxpos;
     }
 #endif /* FUTILITY */
 
