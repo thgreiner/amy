@@ -362,7 +362,7 @@ int bpd_write_test_data(const char *path) {
     FILE *f = fopen(path, "wb");
     int i;
     int n = sizeof(bpd_test_epds) / sizeof(bpd_test_epds[0]);
-    BinaryPosition *testdata = safe_malloc(n * sizeof(BinaryPosition));
+    BinaryPosition *testdata = safe_calloc(n, sizeof(BinaryPosition));
 
     if (f == NULL) {
         print(0, "bpd_write_test_data(): cannot open %s\n", path);

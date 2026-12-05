@@ -1019,10 +1019,13 @@ void nn_phase_masks(const Position *p, int32_t masks[NN_PHASE_COUNT]) {
 
     masks[phase] = 1;
     /*
-     * Positions at the top of a bucket (counts 1, 3, 5, 7, 9, 11, 13): one
-     * capture away from the next phase.  Training (amy-training-nnue) co-trains
-     * the adjacent head so the hard switch at evaluation time is as
-     * smooth as possible; this rule is the shared contract.
+     * Every position with a non-pawn count of 1..15 sits on a bucket
+     * boundary: one capture away from the adjacent phase (the higher
+     * phase for odd counts, the lower one for even counts).  Training
+     * (training-mlx) co-trains that adjacent head so the hard switch
+     * at evaluation time is as smooth as possible; this rule is the
+     * shared contract.  Counts 0 and >= 2*NN_PHASE_COUNT have no
+     * adjacent phase within range.
      */
     if (phase < NN_PHASE_COUNT - 1 && count % 2 == 1) {
         masks[phase + 1] = 1;

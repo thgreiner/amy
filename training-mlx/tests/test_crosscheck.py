@@ -2,15 +2,16 @@
 
 tests/data/crosscheck_reference.json holds the accumulators, scores
 and feature index sets (piece, pawn, attack) produced by amy's own
-neural_net.c (branch feature/king-half-mirrored, src/nn_crosscheck.c)
-for a random in-range network generated with a fixed seed.  The Python
-QuantizedNet must reproduce every accumulator value and score,
-including int16 wrap-around, the [0, 64] and [0, 8192] clamps, and the
-two-step rounded output transform.  The piece/pawn index sets are
-checked against the Python oracle (features.py), and the attack index
-sets (C-only by design) against the C extraction library.  Regenerate
-the reference with tools/make_crosscheck_reference.py (built by make
-in the amy checkout).
+neural_net.c (src/nn_crosscheck.c) for a random in-range network
+generated with a fixed seed.  The Python QuantizedNet must reproduce
+every accumulator value and score, including int16 wrap-around, the
+[0, 64] and [0, 8192] clamps, the hidden-1 -> hidden-2 residual
+connection, and the two-step rounded output transform.  The piece/pawn
+index sets are checked against the Python oracle (features.py), and
+the attack index sets (C-only by design) against the C extraction
+library.  Regenerate the reference with
+python tools/make_crosscheck_reference.py (needs src/nn_crosscheck
+built by make in the engine checkout).
 """
 
 import json
@@ -35,10 +36,11 @@ from amy_training_nnue.features import (
 from amy_training_nnue.quantize import QuantizedNet, quantize_parameters
 
 # Padding widths for the synthetic batches below (real dataset widths
-# come from the C feature-extraction constants, see cfeatures.py).
+# come from the C feature-extraction constants, see cfeatures.py).  The
+# attack width matches INTSET_SORTED_MAX in the engine.
 MAX_FEATURES = 32
 MAX_PAWN_FEATURES = 128
-MAX_ATTACK_FEATURES = 32
+MAX_ATTACK_FEATURES = 48
 
 DATA = Path(__file__).parent / "data" / "crosscheck_reference.json"
 
@@ -68,19 +70,22 @@ def _make_network(seed: int) -> QuantizedNet:
     return QuantizedNet.from_arrays(quantize_parameters(params))
 
 
-def _phase_masks(board: np.ndarray) -> list[int]:
-    """Python oracle for nn_phase_masks() (C is the arbiter; this is
-    the cross-check): total non-pawn piece count (both sides),
-    buckets of three (phase = min(count // 3, NN_PHASE_COUNT - 1)),
-    with the adjacent higher phase additionally active at the top of
-    a bucket (counts 2, 5, 8)."""
+def _phase_masks(board: np.ndarray) -> tuple[list[int], int]:
+    """Python oracle for nn_phase_masks()/nn_phase_index() (C is the
+    arbiter; this is the cross-check): total non-pawn piece count
+    (both sides), buckets of two (phase = min(count // 2,
+    NN_PHASE_COUNT - 1)), plus the adjacent phase at a bucket boundary
+    (counts 1..15: higher for odd counts, lower for even ones).
+    Returns (masks, phase_index)."""
     count = int(np.sum((np.abs(board) >= 2) & (np.abs(board) <= 5)))
-    phase = min(count // 3, NN_PHASE_COUNT - 1)
+    phase = min(count // 2, NN_PHASE_COUNT - 1)
     masks = [0] * NN_PHASE_COUNT
     masks[phase] = 1
-    if phase < NN_PHASE_COUNT - 1 and count % 3 == 2:
+    if phase < NN_PHASE_COUNT - 1 and count % 2 == 1:
         masks[phase + 1] = 1
-    return masks
+    if phase > 0 and count % 2 == 0:
+        masks[phase - 1] = 1
+    return masks, phase
 
 
 def _board_from_epd(epd: str) -> np.ndarray:
@@ -154,16 +159,16 @@ def test_accumulators_match_c(reference):
 
 
 def test_phase_matches_oracle(reference):
-    """The engine's phase selection (nn_phase_index) and its active-head
-    masks (nn_phase_masks), frozen in the reference, must match the
-    Python oracle computed from each position's non-pawn piece count.
-    """
+    """The engine's phase selection (nn_phase_index, ref['phase']) and
+    its active-head masks (nn_phase_masks, ref['pmasks']), frozen in
+    the reference, must match the Python oracle computed from each
+    position's non-pawn piece count."""
     for ref in reference["positions"]:
         board = _board_from_epd(ref["epd"])
-        masks = _phase_masks(board)
-        phase = min(j for j, x in enumerate(masks) if x)
+        masks, phase = _phase_masks(board)
         assert masks == ref["pmasks"], (ref["epd"], masks, ref["pmasks"])
         assert phase == ref["phase"], (ref["epd"], phase, ref["phase"])
+        assert ref["pmasks"][ref["phase"]] == 1, ref["epd"]
 
 
 def test_scores_match_c(reference):

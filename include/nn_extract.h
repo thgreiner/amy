@@ -76,17 +76,21 @@ void nn_export_constants(NnExtractConstants *out);
  * from what the engine feeds its network.
  *
  * phase (n_records x NN_PHASE_COUNT, int32) carries the per-record
- * active phase-head masks from nn_phase_masks(): always at least the
- * phase of nn_phase_index(); positions at the top of a bucket
- * (counts 2, 5, 8) additionally activate the higher phase.  Invalid
- * records carry an all-zero phase row (like their all -1 feature
- * rows).
+ * active phase-head masks from nn_phase_masks(): always the phase of
+ * nn_phase_index(), plus, at a bucket boundary (non-pawn counts
+ * 1..15), the adjacent phase one capture away (the higher phase for
+ * odd counts, the lower one for even counts).  Invalid records carry
+ * an all-zero phase row (like their all -1 feature rows).
+ *
+ * phase_index (n_records, int32) is nn_phase_index() per record, the
+ * engine's hard-switch branch for evaluation; 0 for invalid records.
  *
  * Returns the number of valid records (>= 0).
  */
 int nn_extract_features(const uint8_t *data, size_t n_records, int32_t *feat_w,
                         int32_t *feat_b, int32_t *pfeat_w, int32_t *pfeat_b,
                         int32_t *afeat_w, int32_t *afeat_b, uint8_t *turn,
-                        int32_t *score, int32_t *valid, int32_t *phase);
+                        int32_t *score, int32_t *valid, int32_t *phase,
+                        int32_t *phase_index);
 
 #endif

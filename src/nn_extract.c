@@ -178,7 +178,8 @@ void nn_export_constants(NnExtractConstants *out) {
 int nn_extract_features(const uint8_t *data, size_t n_records, int32_t *feat_w,
                         int32_t *feat_b, int32_t *pfeat_w, int32_t *pfeat_b,
                         int32_t *afeat_w, int32_t *afeat_b, uint8_t *turn,
-                        int32_t *score, int32_t *valid, int32_t *phase) {
+                        int32_t *score, int32_t *valid, int32_t *phase,
+                        int32_t *phase_index) {
     size_t i;
     int n_valid = 0;
 
@@ -203,6 +204,7 @@ int nn_extract_features(const uint8_t *data, size_t n_records, int32_t *feat_w,
         memset(afb, -1, NN_MAX_ATTACK_FEATURES * sizeof(int32_t));
         memset(pm, 0, NN_PHASE_COUNT * sizeof(int32_t));
         valid[i] = 0;
+        phase_index[i] = 0;
 
         memcpy(&bp, data + i * sizeof(BinaryPosition), sizeof(BinaryPosition));
 
@@ -236,6 +238,7 @@ int nn_extract_features(const uint8_t *data, size_t n_records, int32_t *feat_w,
         turn[i] = bp.turn;
         score[i] = nn_score(&bp);
         nn_phase_masks(p, pm);
+        phase_index[i] = nn_phase_index(p);
         valid[i] = 1;
         n_valid++;
 

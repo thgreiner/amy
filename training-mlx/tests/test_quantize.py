@@ -69,7 +69,7 @@ def test_header_matches_c_struct():
     """The header must be byte-identical to C's WeightsHeader
     (neural_net.c): u32 magic, 3 x u16 architecture sizes (accumulator,
     piece features, pawn features), 2 bytes of alignment padding, the
-    u32 attack feature count (98304 doesn't fit in a u16), 2 x u16
+    u32 attack feature count (196608 doesn't fit in a u16), 2 x u16
     hidden layer sizes, then one u8 quantization code per piece field
     (1 = int8, 2 = int16, 3 = int32) in FIELD_ORDER order (the pawn
     and attack blocks have no code): 1 2 2 3 2 3 3 3, then char[32]

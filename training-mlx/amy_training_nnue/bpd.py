@@ -7,7 +7,9 @@ A record is the raw ``BinaryPosition`` struct from amy (see
         uint64_t pos[4];  /* 64 nibbles, little endian */
         int32_t  score;   /* search score in millipawns, side to move */
         uint8_t  turn;    /* 0 = white to move, 1 = black to move */
-        uint8_t  pad[3];  /* padding, must be zero */
+        uint8_t  result;  /* game result: 0 unknown, 1 draw, 2 white win,
+                             3 black win (BpdResult in include/bpd.h) */
+        uint8_t  pad[2];  /* alignment padding, must be zero */
     };
 
 The board is stored as 64 nibbles, packed 16 per uint64:
@@ -40,12 +42,21 @@ from dataclasses import dataclass
 
 import numpy as np
 
-RECORD_STRUCT = struct.Struct("<QQQQiB3x")
+RECORD_STRUCT = struct.Struct("<QQQQiBB2x")
 RECORD_SIZE = RECORD_STRUCT.size
 assert RECORD_SIZE == 40
 
 WHITE = 0
 BLACK = 1
+
+# BpdResult (include/bpd.h): the end result of the game the position
+# was logged in.  0 = unknown (the common case for eval logs); the
+# engine's nn_score() corrects the stored score toward the outcome
+# for non-unknown results.
+BR_UNKNOWN = 0
+BR_DRAW = 1
+BR_WHITE_WIN = 2
+BR_BLACK_WIN = 3
 
 # Nibble -> (color, piece) with color in {None, 1, -1} (None=empty/EP)
 # and piece in 1..6 (Pawn..King).
@@ -83,14 +94,17 @@ class BpdRecord:
     pos: tuple[int, int, int, int]
     score: int
     turn: int
+    result: int = BR_UNKNOWN
 
     def encode(self) -> bytes:
-        return RECORD_STRUCT.pack(*self.pos, self.score, self.turn)
+        return RECORD_STRUCT.pack(*self.pos, self.score, self.turn, self.result)
 
     @staticmethod
     def decode(data: bytes, offset: int = 0) -> "BpdRecord":
-        p0, p1, p2, p3, score, turn = RECORD_STRUCT.unpack_from(data, offset)
-        return BpdRecord((p0, p1, p2, p3), score, turn)
+        p0, p1, p2, p3, score, turn, result = RECORD_STRUCT.unpack_from(
+            data, offset
+        )
+        return BpdRecord((p0, p1, p2, p3), score, turn, result)
 
     def board(self) -> np.ndarray:
         """Decode the board as a 64-element int8 array.

@@ -9,7 +9,7 @@ struct of neural_net.c, see weights_header()) followed by, in order:
     input_attack_weights_q int8   [N_ATTACK_FEATURES][ACCUMULATOR_SIZE]
     input_layer_bias_q     int16  [ACCUMULATOR_SIZE]
 
-then, for each of the NN_PHASE_COUNT = 4 game phases, its own
+then, for each of the NN_PHASE_COUNT = 8 game phases, its own
 {hidden-1, hidden-2, output} branch in the six-block order H1W,
 H1B, H2W, H2B, OW, OB:
 
@@ -21,13 +21,14 @@ H1B, H2W, H2B, OW, OB:
     output_layer_bias_q_<phase>      int32  [1]
 
 The engine selects the phase at evaluation time via
-nn_phase_index() (total non-pawn piece count, both sides, bucketed by
-three); QuantizedNet.evaluate() takes that phase per sample.
+nn_phase_index() (total non-pawn piece count, both sides, buckets of
+two, clamped to NN_PHASE_COUNT - 1); QuantizedNet.evaluate() takes
+that phase per sample.
 
 The pawn and attack weights have no quantization code in the header;
 the engine reads both unconditionally as int8 at the same scale as the
 piece input weights (only 1488 of the 4560 pawn rows are ever active
-and hold zeros otherwise; most of the 98304 attack rows are never
+and hold zeros otherwise; most of the 196608 attack rows are never
 active too).
 
 Quantization convention (float v -> fixed point):
@@ -46,14 +47,15 @@ are kept within [-1, 1] during training, so no clipping in practice);
 the int16 hidden 1 weights at scale 8192 cover +-4.0.  Out-of-range
 values are clipped (with a warning) so the file stays loadable by amy.
 
-Per-phase branches (NN_PHASE_COUNT = 4): the input side (piece,
+Per-phase branches (NN_PHASE_COUNT = 8): the input side (piece,
 pawn, attack and bias arrays) is shared, but each game phase has its
 own hidden-1, hidden-2 and output layer block, written one phase
 after the other, six blocks each in the order H1W, H1B, H2W, H2B, OW,
 OB (the read order of nn_read_weights_quantized()).  The engine
 selects the phase at evaluation time via nn_phase_index() (total
-non-pawn piece count, both sides, bucketed by three);
-quantize.py's QuantizedNet.evaluate() takes that phase per sample.
+non-pawn piece count, both sides, buckets of two, clamped to
+NN_PHASE_COUNT - 1); quantize.py's QuantizedNet.evaluate() takes
+that phase per sample.
 
 The header (little-endian, 96 bytes, must match neural_net.c's
 WeightsHeader byte-for-byte; sizeof(WeightsHeader) is the arbiter
@@ -64,12 +66,12 @@ and is cross-checked against the C library):
     u16 number of pawn input features (4560),
     2 bytes of alignment padding (the attack size is a u32, so the C
     struct pads to a 4-byte boundary before it)
-    u32 number of attack input features (98304; a u16 cannot hold it)
+    u32 number of attack input features (196608; a u16 cannot hold it)
     u16 hidden layer 1 size, u16 hidden layer 2 size
     8 x u8 quantization codes (1 = int8, 2 = int16, 3 = int32), one per
     piece field in the same order as the fields above; the pawn and
     attack weights have no code (int8 at the input scale, see above)
-    u16 number of phase branches (NN_PHASE_COUNT = 4)
+    u16 number of phase branches (NN_PHASE_COUNT = 8)
     char[32] name (the network codename, NUL-terminated; written via
     codename() in code_name.py)
     char[32] date (training date/time, ISO8601, NUL-terminated)
@@ -458,8 +460,10 @@ class QuantizedNet:
         in units of 1/SCALE_INPUT, starting from the int16 input bias
         (same scale), plus the piece feature rows and, if given, the
         pawn pair rows and the attack rows (padded -1 the same way).
-        The clamping to [0, SCALE_INPUT] happens only at evaluation
-        time (see evaluate()).  Shared by all phases.
+        int16 wrap-around is modular, so the wrap of the final sum
+        equals the engine's per-addition wrap.  The clamping to
+        [0, SCALE_INPUT] happens only at evaluation time (see
+        evaluate()).  Shared by all phases.
         """
         acc = np.zeros((feat.shape[0], ACCUMULATOR_SIZE), dtype=np.int32)
         acc += self.input_b.astype(np.int32)
@@ -468,7 +472,7 @@ class QuantizedNet:
             self._add_rows(acc, self.pawn_w, pfeat)
         if afeat is not None:
             self._add_rows(acc, self.attack_w, afeat)
-        return acc
+        return acc.astype(np.int16)
 
     def evaluate(
         self,
@@ -482,15 +486,19 @@ class QuantizedNet:
         phase: np.ndarray,
     ) -> np.ndarray:
         """Scores in millipawns, side to move. turn: (B,) 0/1; phase:
-        (B,) int in 0..NN_PHASE_COUNT-1 (nn_phase_index() of the
-        position, first active of the training masks; the engine hard-
-        switches to exactly one branch).
+        (B,) int in 0..NN_PHASE_COUNT-1, the engine's nn_phase_index()
+        of the position (total non-pawn count / 2, clamped; this may
+        be the HIGHER of the record's two active training heads) —
+        the engine hard-switches to exactly one branch.
 
         The afeat blocks are the per-side attack feature indices
         (padded -1); they feed the same shared int8 attack matrix as
         the engine, and may be None only when the attack matrix is
         known to be zero.  C computes
-        hidden_layer_i_q[i] = bias_i + sum_j acc[j] * W[i][j]
+        hidden_layer_2_q[i] += hidden_layer_1_q[i]  (residual
+        connection; hidden_layer_1_q is the clamped pre-quantization
+        sum, in the same 64*8192 units as the h2 accumulator), then
+        hidden_layer_2_q[i] = bias_i + sum_j acc[j] * W[i][j]
         with W in [new][old] file layout; in matrix form that is
         (W @ z.T).T.
         """

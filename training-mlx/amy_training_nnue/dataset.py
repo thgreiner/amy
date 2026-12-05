@@ -38,10 +38,14 @@ class BpdDataset:
         afeat_b: (N, A) int32, black attack map feature indices.
         turn:   (N,) uint8, 0 = white to move, 1 = black.
         phase:  (N, NN_PHASE_COUNT) int8 0/1 active-phase-head masks,
-            as produced by nn_phase_masks() in the C library (always
-            at least the engine's nn_phase_index(); positions at the
-            top of a bucket, non-pawn counts 2/5/8, additionally
-            activate the adjacent higher phase for co-training).
+            as produced by nn_phase_masks() in the C library: the
+            engine's nn_phase_index() plus, at a bucket boundary
+            (non-pawn counts 1..15), the adjacent phase one capture
+            away (higher for odd counts, lower for even ones).
+        phase_index: (N,) int32, nn_phase_index() per record — the
+            engine's hard-switch branch, for QuantizedNet evaluation
+            (it is NOT derivable from the masks alone: a two-head
+            mask {i, i+1} occurs for both count 2i+1 and 2i+2).
         target: (N,) float32, stored score / target_scale.
         score:  (N,) int32, stored score in millipawns (side to move).
     """
@@ -78,12 +82,14 @@ class BpdDataset:
         self.afeat_w = gather("afeat_w")
         self.afeat_b = gather("afeat_b")
         self.turn = gather("turn")
-        # Per-sample 0/1 active-head masks (0, 0, 0, 0) from C.
+        # Per-sample 0/1 active-head masks from C (all-zero for
+        # invalid records).
         phase = gather("phase")
         self.phase = phase.astype(np.int8)
-        # The engine's own selector (the lower of the active phases),
-        # for QuantizedNet evaluation: nn_phase_index() = first active.
-        self.phase_index = np.argmax(phase, axis=1).astype(np.int32)
+        # The engine's own selector, taken from C (nn_phase_index()):
+        # it may be the HIGHER of the two active heads (even non-pawn
+        # counts), so it cannot be derived from the masks.
+        self.phase_index = gather("phase_index").astype(np.int32)
         self.score = gather("score")
         self.target = self.score.astype(np.float32) / float(target_scale)
         self.n = sum(int(mask.sum()) for _, mask in blocks)

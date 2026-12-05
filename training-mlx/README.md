@@ -2,8 +2,9 @@
 
 Training application for amy's NNUE evaluation function.
 
-Trains the weights of the neural network used by amy's
-`feature/neural-network-with-pawns` branch from amy selfplay data in
+Trains the weights of the neural network used by amy's current
+NNUE branch (8 per-phase branches over a shared input side: piece,
+pawn-pair and attack features) from amy selfplay data in
 [BPD format](https://github.com/thgreiner/amy), and exports the raw
 `amy.net` weight file that amy loads at startup.
 
@@ -13,23 +14,26 @@ The network mirrors amy's C implementation (`src/neural_net.c`) exactly:
 
 | Stage | amy C | Python |
 |---|---|---|
-| Features | 22528 king-relative features in a canonical frame per side: 10 piece types (5 own + 5 opponent) + the opponent king (plane 10) x 32 canonical king positions x 64 squares, index `2048*plane + 64*king_index + sq'` (the own king is not a feature; it only defines the frame). Each frame is rank-flipped for black (`sq ^ 0x38`) and, if the own king stands on files e..h, mirrored horizontally (`sq ^ 0x07`), so the king is always in the left half; `king_index` = file + 4*rank of the canonical king (a1 = 0 ... d8 = 31). Plus 4560 pawn *pair* features: one per unordered pair of the 96 color-square ids (`hi*(hi-1)/2 + lo`), only 1488 ever active (the two pawns within one file of distance), indexed in each side's own frame; both sides read the same shared matrix | `amy_training_nnue/features.py` |
+| Features | 22528 king-relative features in a canonical frame per side: 10 piece types (5 own + 5 opponent) + the opponent king (plane 10) x 32 canonical king positions x 64 squares, index `2048*plane + 64*king_index + sq'` (the own king is not a feature; it only defines the frame). Each frame is rank-flipped for black (`sq ^ 0x38`) and, if the own king stands on files e..h, mirrored horizontally (`sq ^ 0x07`), so the king is always in the left half; `king_index` = file + 4*rank of the canonical king (a1 = 0 ... d8 = 31). Plus 4560 pawn *pair* features: one per unordered pair of the 96 color-square ids (`hi*(hi-1)/2 + lo`), only 1488 ever active (the two pawns within one file of distance), indexed in each side's own frame; both sides read the same shared matrix. Plus 196,608 attack features in 48 planes (two 24-plane blocks: own pieces attacking opponent pieces, and own pieces attacking friendly non-pawn pieces at offset 24), index `4096*(plane + offset) + from'*64 + to'` in the side's canonical frame | `amy_training_nnue/features.py` (piece/pawn oracle), C extraction library for all indices at runtime |
 | Accumulator | per-side int16 vector of 256 (units of 1/64), clamped to `[0, 64]` at evaluation | `model.py` (float), `quantize.py` (int16) |
-| Network | 2x256 -> 32 -> 32 -> 1; h1 clamped ReLU `(h + 4095) / 8192` in `[0, 64]`, h2 `(h + 31) / 64` in `[0, 8192]` | `model.py` (float, `SCALE_INPUT_HALF` clamps), `quantize.py` (integer) |
+| Network | 2x256 -> 32 -> 32 -> 1, per game phase (8 branches, selected by total non-pawn piece count / 2, clamped to 7): h1 clamped ReLU `(h + 4095) / 8192` in `[0, 64]`, plus the hidden-1 -> hidden-2 residual (`h2q[i] += h1q[i]`, clamped pre-quantization sum), h2 `(h + 31) / 64` in `[0, 8192]` | `model.py` (float, `SCALE_INPUT_HALF` clamps), `quantize.py` (integer) |
 | Output | `((out + 4095) / 8192) * 10000` then `(r + 4095) / 8192` -> millipawns, C truncating division | same, `quantize.py` |
 | Constants | `SCALE = 8192`, `SCALE_INPUT = 64`, `SCALE_INPUT_HALF = 31`, `SCALE_H1 = 524288`, `SCALE_HALF = 4095`, `SCALE_OUTPUT = 10000` | identical |
 
 Training happens in floating point (MLX, `NnueNet`), then the parameters are
 quantized into the exact integer pipeline amy runs: the accumulator is kept
 in 1/64 units (input weights `int8` x 64, the shared 4560-row pawn-pair
-block `int8` x 64, input bias `int16` x 64), hidden 1
+block `int8` x 64, the shared 196,608-row attack block `int8` x 64,
+input bias `int16` x 64), hidden 1
 uses `int16` x 8192 weights with an `int32` x 64 x 8192 bias (activations in
 [0, 64]), hidden 2 uses `int16` x 8192 weights with an `int32` x 8192 x 64
 bias (activations in [0, 8192]), and the output layer `int32` x 8192 /
 `int32` x 8192^2. `QuantizedNet` in `quantize.py` simulates that integer
-pipeline bit-exactly and is used to report quantized metrics. The file is
-6,970,268 bytes (24-byte header + fields, including the 1,167,360-byte
-shared pawn block after the piece input weights).
+pipeline bit-exactly and is used to report quantized metrics. The file
+has a 96-byte `WeightsHeader` and 57,548,320 bytes of field data
+(57,548,416 bytes total): piece input weights, the shared 1,167,360-byte
+pawn block, the shared 50,331,648-byte attack block, input bias, and
+8 x {h1w, h1b, h2w, h2b, ow, ob} — one phase at a time.
 
 ## Setup
 
@@ -68,7 +72,7 @@ repository root (as `nets/amy.net`, or the engine will compress it to
 `nets/amy.net.z` on first load) and it is picked up at startup.
 
 Training options of note: `--lr`, `--weight-decay`, `--val-fraction`,
-`--save-every N` (checkpoint cadence; every checkpoint is ~11.5 MB),
+`--save-every N` (checkpoint cadence),
 `--resume <dir>` (continue from a float checkpoint). No dataset
 augmentation: with the canonical king-half frame, a position and its
 horizontal mirror image already produce identical feature vectors,
@@ -85,7 +89,7 @@ Float-val metrics are measured in the same squeezed space.
 ## Data
 
 Input is amy's selfplay evaluation log: 40-byte BPD records
-(position + turn + score in millipawns, filtered by amy's
+(position + turn + score in millipawns + result, filtered by amy's
 `bpd_log_eval_diff_threshold`). Labels are `score / 10000` in model
 units (tanh-squeezed in the loss).
 
@@ -115,7 +119,7 @@ python tools/make_crosscheck_reference.py [AMY_DIR]
 Run the full suite:
 
 ```bash
-python -m pytest tests/ -q   # 47 tests
+python -m pytest tests/ -q   # 80 tests
 ```
 
 ## Current results

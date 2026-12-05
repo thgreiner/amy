@@ -1,12 +1,12 @@
 # amy-training-nnue — agent guide
 
-Training app for amy's NNUE (branch `feature/phase-branches`; the engine
+Training app for amy's NNUE (branch `feature/history-gravity`; the engine
 lives in the root of this repository). Reads amy selfplay BPD logs, trains a
 float network with MLX, quantizes it into amy's exact integer pipeline, and
 emits the `amy.net` file amy loads at startup (into the engine's
 `nets/` directory at the repo root).
 
-The network has **4 independent per-phase hidden/output branches**
+The network has **8 independent per-phase hidden/output branches**
 (`NN_PHASE_COUNT`), one per game phase, over a *shared* input side
 (piece/pawn/attack weights, accumulators).  The engine hard-switches
 to the phase of the position at evaluation; training co-trains the
@@ -56,7 +56,10 @@ by the C engine, not by Python:
   (same add; see the attack features bullet below); h1 weights
   int16 @ 8192 with an int32 @ 64*8192 bias (sum in 64*8192 units), h2
   weights int16 @ 8192 with an int32 @ 8192*64 bias (sum in 8192*64
-  units).  The sums are converted to the 64 / 8192 units of the
+  units) — plus, before the h2 weight sum, the per-phase residual
+  connection `hidden_layer_2_q[i] += hidden_layer_1_q[i]` (h1q = the
+  clamped pre-quantization hidden-1 sum, same 64*8192 units).  The
+  hidden sums are converted to the 64 / 8192 units of the
   activations (h1 in `[0, 64]`, h2 in `[0, 8192]`) by
   `trunc((q + 4095) / 8192)` for h1 and `trunc((q + 31) / 64)` for h2.
 - Clamped ReLU: h1: `h = 0` if `q <= 0`, else `64` if `q > 64*8192`
@@ -105,17 +108,26 @@ by the C engine, not by Python:
   pairs excluded — queen only on the rays a bishop/rook doesn't cover,
   bishop/queen pawn attacks only where no pawn attacks) form one row of
   a *shared* N_ATTACK_FEATURES x ACCUMULATOR_SIZE int8 matrix
-  (98,304 x 256), indexed `64 * 64 * plane + from' * 64 + to'` in the
-  side's canonical frame (both `from` and `to` — folds under
-  mirroring), 24 planes = attacker P..Q × victim P..Q minus pawn→pawn
-  (`plane = (attacker-1)*5 + (victim-2)`, attacker/victim = P..Q =
-  1..5).  Up to `INTSET_SORTED_MAX` (32) active rows per side; more is
-  a fatal error in the engine.  Both sides read the same matrix; each
-  side's rows feed that side's accumulator.
+  (196,608 x 256), 48 planes in two 24-plane blocks — block 1: own
+  pieces attacking opponent pieces ("attacked pieces"); block 2 (offset
+  `OFFSET_DEFENDER = 24`): own pieces attacking friendly non-pawn
+  pieces ("defended pieces"; sliding pieces' rays include their first
+  blocker) — indexed `64 * 64 * (plane + offset) + from' * 64 + to'` in
+  the side's canonical frame (both `from` and `to` — folds under
+  mirroring), with `plane = (attacker-1)*5 + (victim-2)` in 0..23
+  inside each block (attacker/victim = P..Q = 1..5).  The victim range
+  is per attacker type: pawn attackers see knight/rook only, knight
+  sees P/N/B/R/Q, bishop/rook/queen see N/B/R/Q (kings are never
+  victims, no pawn→pawn — the unused planes are simply never
+  addressed); same-side attacks are deduplicated (one (from, to) per
+  unordered pair of equal pieces).  Up to `INTSET_SORTED_MAX` (48)
+  active rows per side; more is a fatal error in the engine.  Both
+  sides read the same matrix; each side's rows feed that side's
+  accumulator.
 
 Any change to the pipeline must be re-validated:
 
-1. `python -m pytest tests/ -q` — 76 tests, including
+1. `python -m pytest tests/ -q` — 80 tests, including
    `tests/test_crosscheck.py`, which compares against C ground truth stored
    in `tests/data/crosscheck_reference.json` (regenerate with
    `python tools/make_crosscheck_reference.py [AMY_DIR]`, which needs
@@ -135,18 +147,21 @@ Any change to the pipeline must be re-validated:
 Per-phase hidden layers (amy's `PLAN-phase-branches.md`):
 
 - **Criterion**: total non-pawn pieces, both sides (kings excluded),
-  buckets of three: counts 0..2 → phase 0, 3..5 → 1, 6..8 → 2,
-  9..12 → 3.  C is the arbiter: `nn_phase_index()` / `nn_phase_masks()`
+  buckets of two: `phase = min(count // 2, NN_PHASE_COUNT - 1)`
+  (counts 0..1 → phase 0, 2..3 → 1, …, 14..16 → 7).  C is the arbiter: `nn_phase_index()` / `nn_phase_masks()`
   in `neural_net.c` (the criterion *and* the buckets *and* the
   boundary rule); `NN_PHASE_COUNT` is exported via
   `nn_export_constants` (Python literal in `features.py`, cross-checked
   by `test_constants_sync`).
 - **`nn_phase_masks()`** = the record's active heads: always
-  `nn_phase_index(p)`, **plus** the higher phase at the top of a
-  bucket (counts 2, 5, 8).  The C extraction API returns the masks per
-  record (`phase` out-param, all-zero for invalid records);
-  `BpdDataset` exposes them as `ds.phase` (N x 4 0/1), with
-  `ds.phase_index` = first active = the engine's hard switch.
+  `nn_phase_index(p)`, **plus** the adjacent phase at a bucket boundary
+  (counts 1..15: the higher one for odd counts, the lower one for even
+  counts).  The C extraction API returns the masks per record
+  (`phase` out-param, all-zero for invalid records) and the per-record
+  `nn_phase_index()` (`phase_index` out-param, 0 for invalid records);
+  `BpdDataset` exposes them as `ds.phase` (N x 8 0/1) and `ds.phase_index`
+  = the C value (NOT derivable from the masks alone: a two-head mask
+  `{i, i+1}` occurs for both counts `2i+1` and `2i+2`).
 - **Training**: the float net forwards all 4 branches; with mask
   `a` the prediction is `blended = (sum a*out) / sum a`, and the loss
   (train.py `_loss`) is the tanh-squeezed |.|^2.6 on the blend **plus
@@ -164,7 +179,8 @@ Per-phase hidden layers (amy's `PLAN-phase-branches.md`):
 
 40-byte records: 4 x u64 board (64 nibbles; square `sq` = nibble `sq & 15`
 of `pos[sq >> 4]`), u64 castling/EP specials, i32 score (millipawns,
-white perspective), u8 turn, padding. Nibbles: 0 empty, 1-7 white
+white perspective), u8 turn, u8 result (0 = unknown, 1 = draw,
+2 = white win, 3 = black win), 2 bytes of padding. Nibbles: 0 empty, 1-7 white
 P..K, 8-14 black P..K, 5/12 also mark castling rooks (position-dependent),
 15 = EP target square. Use `Position.epd()` / `position_from_record()` —
 do not hand-roll nibble extraction. `BpdRecord.validate()` rejects
@@ -213,13 +229,13 @@ positions with pawns on rank 1 or 8: the pawn pair feature index
   bytes read as "AMYW",
   then accumulator size 256, number of piece input features 22528,
   number of pawn input features 4560, 2 bytes of alignment padding, the
-  number of attack input features 98304 as a **u32** (it doesn't fit in
+  number of attack input features 196608 as a **u32** (it doesn't fit in
   a u16, hence the padding), hidden layer sizes 32/32, per-field
   quantization codes 1/2/3 = int8/16/32 — input weights 1,
   input bias 2, h1 weights 2, h1 bias 3, h2 weights 2, h2 bias 3,
   output weights 3, output bias 3 (shared by all phases); the pawn and
   attack weights have *no* code and are read unconditionally as int8,
-  then **u16 `wh_phase_count` = 4**, then `char[32]` `wh_name`
+  then **u16 `wh_phase_count` = 8**, then `char[32]` `wh_name`
   (a codename from `codename()` in `code_name.py`, NUL-padded)
   and `char[32]` `wh_date` (the training date/time, full ISO8601
   timestamp, NUL-padded; both written via `write_network_quant`).
@@ -227,11 +243,11 @@ positions with pawns on rank 1 or 8: the pawn pair feature index
   sizeof(WeightsHeader) = 96 (4-byte alignment; sizeof is the
   arbiter) — pack with
   `struct.pack("<IHHH2xIHH8BH32s32s2x", ...)`; any other layout
-  silently misaligns the whole file.  Followed by 32,241,680 bytes of
-  field data (32,241,776 bytes total) in `write_network_quant`'s
+  silently misaligns the whole file.  Followed by 57,548,320 bytes of
+  field data (57,548,416 bytes total) in `write_network_quant`'s
   order: piece input weights, the shared 4560 x 256 int8 pawn block,
-  the shared 98,304 x 256 int8 attack block, input bias, then
-  **4 x {h1w, h1b, h2w, h2b, ow, ob}**, one phase at a time (exactly
+  the shared 196,608 x 256 int8 attack block, input bias, then
+  **8 x {h1w, h1b, h2w, h2b, ow, ob}**, one phase at a time (exactly
   the read loop of `nn_read_weights_quantized()`).
 - Style: `black` + `isort` (configured in `pyproject.toml`).
 - Data lives in `evaluation_log.bin` in this directory (gitignored;

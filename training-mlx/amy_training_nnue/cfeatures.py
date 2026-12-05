@@ -64,9 +64,15 @@ class Extracted:
     ``valid[i] == 0``; their turn/score values are undefined.
 
     ``phase`` is (n_records, nn_phase_count) int32, the per-record
-    active phase-head 0/1 masks of nn_phase_masks() (the engine's
-    phase of the position plus, at the top of a bucket, the adjacent
-    higher phase); invalid records carry an all-zero row.
+    active phase-head 0/1 masks of nn_phase_masks(): the engine's
+    phase of the position plus, at a bucket boundary (non-pawn counts
+    1..15), the adjacent phase one capture away (higher for odd
+    counts, lower for even ones).  Invalid records carry an all-zero
+    row.
+
+    ``phase_index`` is (n_records,) int32, nn_phase_index() per record
+    (the engine's hard-switch branch for evaluation); 0 for invalid
+    records.
     """
 
     feat_w: np.ndarray
@@ -79,6 +85,7 @@ class Extracted:
     score: np.ndarray
     valid: np.ndarray
     phase: np.ndarray
+    phase_index: np.ndarray
 
 
 class _CConstants(ctypes.Structure):
@@ -140,6 +147,7 @@ def _load() -> ctypes.CDLL:
             ptr,  # score (int32 *)
             ptr,  # valid (int32 *)
             ptr,  # phase (int32 *), n_records x phase_count 0/1 masks
+            ptr,  # phase_index (int32 *), nn_phase_index() per record
         ]
         lib.nn_extract_features.restype = ctypes.c_int
         _lib = lib
@@ -178,6 +186,7 @@ def extract(data: bytes | np.ndarray, n_records: int) -> Extracted:
     score = np.empty(n_records, dtype=np.int32)
     valid = np.empty(n_records, dtype=np.int32)
     phase = np.empty((n_records, k.phase_count), dtype=np.int32)
+    phase_index = np.empty(n_records, dtype=np.int32)
 
     if isinstance(data, np.ndarray):
         buf = data.ctypes.data_as(ctypes.c_char_p)
@@ -196,6 +205,7 @@ def extract(data: bytes | np.ndarray, n_records: int) -> Extracted:
         score.ctypes.data_as(ctypes.c_void_p),
         valid.ctypes.data_as(ctypes.c_void_p),
         phase.ctypes.data_as(ctypes.c_void_p),
+        phase_index.ctypes.data_as(ctypes.c_void_p),
     )
     if n_valid < 0:
         raise NnExtractError(f"nn_extract_features failed: {n_valid}")
@@ -211,4 +221,5 @@ def extract(data: bytes | np.ndarray, n_records: int) -> Extracted:
         score=score,
         valid=valid,
         phase=phase,
+        phase_index=phase_index,
     )

@@ -90,14 +90,20 @@ static int row_contains(const int32_t *row, int cap, int value) {
 /*
  * Extract one record; returns 1 if the record is valid.
  * The row arrays are static so the caller can inspect them.
+ * phase_index_out (optional) receives nn_phase_index() of the
+ * record (0 if the record is invalid).
  */
 static int extract_one(const uint8_t *data, int *fw, int *fb, int *pfw,
                        int *pfb, int *afw, int *afb, uint8_t *turn,
-                       int32_t *score, int32_t *valid, int32_t *phase) {
+                       int32_t *score, int32_t *valid, int32_t *phase,
+                       int32_t *phase_index_out) {
+    static int32_t phase_index_dummy;
+    int32_t *phase_index =
+        phase_index_out ? phase_index_out : &phase_index_dummy;
     int n;
 
     n = nn_extract_features(data, 1, fw, fb, pfw, pfb, afw, afb, turn, score,
-                            valid, phase);
+                            valid, phase, phase_index);
     assert(n == (int)valid[0]);
     return valid[0];
 }
@@ -134,7 +140,7 @@ static void test_initial_position(void) {
     data = make_record("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -",
                        12345);
     assert(extract_one(data, fw, fb, pfw, pfb, afw, afb, &turn, &score, &valid,
-                       ph) == 1);
+                       ph, NULL) == 1);
     assert(turn == 0);
     assert(score == 12345);
 
@@ -200,7 +206,7 @@ static void test_pawn_attacks_bishop(void) {
     /* White P b4 attacks B c5; B c5 attacks P b4. */
     data = make_record("4k3/8/8/2b5/1P6/8/8/4K3 w - -", 7);
     assert(extract_one(data, fw, fb, pfw, pfb, afw, afb, &turn, &score, &valid,
-                       ph) == 1);
+                       ph, NULL) == 1);
 
     assert(row_count(fw, NN_MAX_PIECE_FEATURES) == 3);
     assert(row_count(fb, NN_MAX_PIECE_FEATURES) == 3);
@@ -211,13 +217,13 @@ static void test_pawn_attacks_bishop(void) {
      * 3 piece features per side: 1 own non-king + 1 opponent
      * non-king + the opponent king (the own king is not a feature).
      *
-     * Attack features: the white pawn b4 attacks the bishop c5, so
-     * the feature is stored in the black row in the black frame
-     * (king e8, mirror 0x3f): (Pawn, Bishop) plane 1,
-     * b4 25^0x3f = 38, c5 34^0x3f = 29: 4096*1 + 64*38 + 29 = 6557.
-     * The white row is empty: the bishop's attack on b4 is excluded
-     * because the pawn on b4 attacks the bishop (b4 in
-     * PawnEPM[Black][c5]), and the white king defends nothing.
+     * Attack features: the black bishop c5 attacks the white pawn
+     * b4, so the feature is stored in the white row in the white
+     * frame (king e1, mirror 7): (Bishop, Pawn) plane 9 in the
+     * opponent-attacks-own block, c5 34^7 = 37, b4 25^7 = 30:
+     * 4096*9 + 64*37 + 30.  The black row is empty: a pawn's attack
+     * victim range is knight/rook only, so P b4 "attacking" the
+     * bishop is not a feature.
      */
     assert(row_count(afw, NN_MAX_ATTACK_FEATURES) == 1);
     assert(row_count(afb, NN_MAX_ATTACK_FEATURES) == 0);
@@ -243,7 +249,7 @@ static void test_knight_attacks_pawn(void) {
     /* White N f3 attacks P g5; black pawn g5 attacks nothing. */
     data = make_record("4k3/8/8/6p3/8/5N2/8/4K3 w - -", -12);
     assert(extract_one(data, fw, fb, pfw, pfb, afw, afb, &turn, &score, &valid,
-                       ph) == 1);
+                       ph, NULL) == 1);
 
     assert(row_count(fw, NN_MAX_PIECE_FEATURES) == 3);
     assert(row_count(fb, NN_MAX_PIECE_FEATURES) == 3);
@@ -282,7 +288,7 @@ static void test_invalid_records(void) {
         make_record("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -", 0);
     data[36] = 2;
     assert(extract_one(data, fw, fb, pfw, pfb, afw, afb, &turn, &score, &valid,
-                       ph) == 0);
+                       ph, NULL) == 0);
     assert(row_count(fw, NN_MAX_PIECE_FEATURES) == 0);
     /* Invalid records carry an all-zero phase row. */
     assert(ph[0] == 0 && ph[1] == 0 && ph[2] == 0 && ph[3] == 0);
@@ -291,37 +297,37 @@ static void test_invalid_records(void) {
     /* Pawn on rank 8. */
     data = make_record("P3k3/8/8/8/8/8/8/4K3 w - -", 0);
     assert(extract_one(data, fw, fb, pfw, pfb, afw, afb, &turn, &score, &valid,
-                       ph) == 0);
+                       ph, NULL) == 0);
     free(data);
 
     /* Pawn on rank 1. */
     data = make_record("R3K2P/8/8/8/8/8/8/4k3 w - -", 0);
     assert(extract_one(data, fw, fb, pfw, pfb, afw, afb, &turn, &score, &valid,
-                       ph) == 0);
+                       ph, NULL) == 0);
     free(data);
 
     /* Missing black king. */
     data = make_record("4K3/8/8/8/8/8/8/8 w - -", 0);
     assert(extract_one(data, fw, fb, pfw, pfb, afw, afb, &turn, &score, &valid,
-                       ph) == 0);
+                       ph, NULL) == 0);
     free(data);
 
     /* Two white kings. */
     data = make_record("3Kk3/8/8/8/8/8/8/4K3 w - -", 0);
     assert(extract_one(data, fw, fb, pfw, pfb, afw, afb, &turn, &score, &valid,
-                       ph) == 0);
+                       ph, NULL) == 0);
     free(data);
 
     /* En passant square on the wrong rank. */
     data = make_record("4k3/8/8/8/8/4P3/8/4K3 b - e4", 0);
     assert(extract_one(data, fw, fb, pfw, pfb, afw, afb, &turn, &score, &valid,
-                       ph) == 0);
+                       ph, NULL) == 0);
     free(data);
 
     /* En passant square on rank 3 is fine. */
     data = make_record("4k3/8/8/8/4P3/8/4P3/4K3 b - e3", 0);
     assert(extract_one(data, fw, fb, pfw, pfb, afw, afb, &turn, &score, &valid,
-                       ph) == 1);
+                       ph, NULL) == 1);
     assert(row_count(fw, NN_MAX_PIECE_FEATURES) == 3);
     free(data);
 }
@@ -337,6 +343,7 @@ static void test_mixed_batch(void) {
     static int32_t score[3];
     static int32_t valid[3];
     static int32_t phase[3 * NN_PHASE_COUNT];
+    static int32_t phase_index[3];
     uint8_t *r0, *r1, *r2;
     uint8_t batch[3 * sizeof(BinaryPosition)];
     int n;
@@ -351,7 +358,7 @@ static void test_mixed_batch(void) {
     memcpy(batch + 2 * sizeof(BinaryPosition), r2, sizeof(BinaryPosition));
 
     n = nn_extract_features(batch, 3, fw, fb, pfw, pfb, afw, afb, turn, score,
-                            valid, phase);
+                            valid, phase, phase_index);
     assert(n == 2);
     assert(valid[0] == 1 && valid[1] == 0 && valid[2] == 1);
     assert(turn[0] == 0 && score[0] == 100);
@@ -361,20 +368,29 @@ static void test_mixed_batch(void) {
     assert(row_count(fw + 2 * NN_MAX_PIECE_FEATURES, NN_MAX_PIECE_FEATURES) ==
            1);
 
-    /* Phase masks: 16 non-pawn pieces -> phase 7 only; invalid record
-     * -> all zero; kings only -> phase 0 only. */
-    assert(phase[0 * NN_PHASE_COUNT + 7] == 1 &&
+    /* Phase masks: 14 non-pawn pieces -> count 14 is even, so phase
+     * 7 (14 / 2) and the adjacent lower phase 6 are active; the
+     * engine's branch is 7.  Invalid record -> all zero (and
+     * phase_index 0); kings only -> phase 0 only. */
+    assert(phase[0 * NN_PHASE_COUNT + 6] == 1 &&
+           phase[0 * NN_PHASE_COUNT + 7] == 1 &&
            phase[0 * NN_PHASE_COUNT + 0] == 0 &&
            phase[0 * NN_PHASE_COUNT + 1] == 0 &&
-           phase[0 * NN_PHASE_COUNT + 2] == 0);
+           phase[0 * NN_PHASE_COUNT + 2] == 0 &&
+           phase[0 * NN_PHASE_COUNT + 3] == 0 &&
+           phase[0 * NN_PHASE_COUNT + 4] == 0 &&
+           phase[0 * NN_PHASE_COUNT + 5] == 0);
+    assert(phase_index[0] == 7);
     assert(phase[1 * NN_PHASE_COUNT + 0] == 0 &&
            phase[1 * NN_PHASE_COUNT + 1] == 0 &&
            phase[1 * NN_PHASE_COUNT + 2] == 0 &&
            phase[1 * NN_PHASE_COUNT + 3] == 0);
+    assert(phase_index[1] == 0);
     assert(phase[2 * NN_PHASE_COUNT + 0] == 1 &&
            phase[2 * NN_PHASE_COUNT + 1] == 0 &&
            phase[2 * NN_PHASE_COUNT + 2] == 0 &&
            phase[2 * NN_PHASE_COUNT + 3] == 0);
+    assert(phase_index[2] == 0);
 
     free(r0);
     free(r1);
@@ -389,27 +405,32 @@ static void test_phase_masks_extraction(void) {
     static int32_t afw[NN_MAX_ATTACK_FEATURES];
     static int32_t afb[NN_MAX_ATTACK_FEATURES];
     static int32_t ph[NN_PHASE_COUNT];
+    static int32_t pidx;
     uint8_t turn;
     int32_t score;
     int32_t valid;
     uint8_t *data;
 
-    /* 2 non-pawn pieces: top of phase 0 -> phases 0 and 1 active. */
+    /* 2 non-pawn pieces: bottom of phase 1 -> phases 0 and 1 active,
+     * engine branch 1 (count / 2). */
     data = make_record("3r1r2/8/8/8/8/8/4K2k/8 w - -", 0);
     assert(extract_one(data, fw, fb, pfw, pfb, afw, afb, &turn, &score, &valid,
-                       ph) == 1);
+                       ph, &pidx) == 1);
     assert(ph[0] == 1 && ph[1] == 1);
     assert(ph[2] == 0 && ph[3] == 0 && ph[4] == 0 && ph[5] == 0 && ph[6] == 0 &&
            ph[7] == 0);
+    assert(pidx == 1);
     free(data);
 
-    /* 5 non-pawn pieces: top of phase 2 -> phases 2 and 3 active. */
+    /* 5 non-pawn pieces: top of phase 2 -> phases 2 and 3 active,
+     * engine branch 2. */
     data = make_record("3rr3/8/8/8/8/8/2RRR3/K6k w - -", 0);
     assert(extract_one(data, fw, fb, pfw, pfb, afw, afb, &turn, &score, &valid,
-                       ph) == 1);
+                       ph, &pidx) == 1);
     assert(ph[0] == 0 && ph[1] == 0);
     assert(ph[2] == 1 && ph[3] == 1);
     assert(ph[4] == 0 && ph[5] == 0 && ph[6] == 0 && ph[7] == 0);
+    assert(pidx == 2);
 
     free(data);
 }

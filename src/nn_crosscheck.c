@@ -71,16 +71,25 @@ static int instrumented_eval(const Position *p) {
     }
     int16_t h1[HIDDEN_1_SIZE];
     for (int i = 0; i < HIDDEN_1_SIZE; i++) {
-        if (h1q[i] <= 0)
+        if (h1q[i] <= 0) {
             h1[i] = 0;
-        else if (h1q[i] > SCALE_H1)
+            h1q[i] = 0;
+        } else if (h1q[i] > SCALE_H1) {
             h1[i] = SCALE_INPUT;
-        else
+            h1q[i] = SCALE_H1;
+        } else {
             h1[i] = (int16_t)((h1q[i] + SCALE_HALF) / SCALE);
+        }
         printf("I H1 %d %d\n", i, (int)h1[i]);
     }
     int32_t h2q[HIDDEN_2_SIZE];
     memcpy(h2q, hidden_layer_2_bias_q[phase], HIDDEN_2_SIZE * sizeof(int32_t));
+    /* Residual connection, mirroring nn_evaluate_position(): h1q now
+     * holds the activation pre-quantization sum clamped to
+     * [0, SCALE_H1], in the same 64*8192 units as h2q. */
+    for (int i = 0; i < HIDDEN_2_SIZE; i++) {
+        h2q[i] += h1q[i];
+    }
     for (int i = 0; i < HIDDEN_2_SIZE; i++) {
         for (int j = 0; j < HIDDEN_1_SIZE; j++) {
             h2q[i] += h1[j] * hidden_layer_2_weights_q[phase][i][j];
@@ -159,6 +168,13 @@ int main(void) {
     for (int i = 0; i < (int)n_epds; i++) {
         Position *p = dbase_create_position_from_epd((char *)epds[i]);
         nn_init_accumulator(p);
+        /* Bring the stored attack maps up to date (and fold their
+         * contribution into the accumulators) so the dumped
+         * accumulators are exactly what nn_evaluate_position()
+         * evaluates: pieces + pawns + attacks.  Without this the
+         * stored maps are still the empty post-rebuild state and the
+         * attack rows are missing from the dump. */
+        nn_update_attack_maps(p);
         nn_validate_weights(p);
         printf("POS %d turn %d\n", i, p->turn);
         printf("PHASE %d\n", nn_phase_index(p));

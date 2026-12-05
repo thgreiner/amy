@@ -8,7 +8,7 @@ Architecture (float counterpart of amy's quantized network):
                                + sum_{a in side} attack_w[a], 0, 1)
         x = [acc_stm, acc_opponent]              # 2*ACCUMULATOR_SIZE values in [0, 1]
 
-    per phase (NN_PHASE_COUNT = 4 independent branches):
+    per phase (NN_PHASE_COUNT = 8 independent branches):
         hidden1 = clip(h1_w @ x + h1_b, 0, 1)    # HIDDEN_SIZE_1
         hidden2 = clip(h2_w @ hidden1 + h2_b, 0, 1)
         output  = hidden2 @ out_w + out_b        # 1, in units of
@@ -17,10 +17,10 @@ Architecture (float counterpart of amy's quantized network):
     blended output (training side of the phase contract):
         out = sum_phase a * output_phase / sum_phase a, where a is the
         record's 0/1 active-phase mask from nn_phase_masks() (C
-        library): positions at the top of a bucket (non-pawn counts
-        2, 5, 8) activate the adjacent higher phase, so training
-        co-trains the two heads and the engine's hard switch at
-        evaluation stays smooth.
+        library): every position at a bucket boundary (non-pawn
+        counts 1..15) co-trains the adjacent phase head one capture
+        away (higher for odd counts, lower for even ones), so the
+        engine's hard switch at evaluation stays smooth.
 
 The pawn pair and attack blocks enter the accumulator exactly like
 the piece features: shared N_PAWN_FEATURES x ACCUMULATOR_SIZE and

@@ -8,11 +8,14 @@ these tests pin its ABI and output:
   (the machine-checked C-is-source-of-truth invariant).
 - test_golden_bpd_test_bin: the 5-record BPD fixture through the full
   extraction, compared against a committed golden file (generated
-  from the C library; the hand-computed cases below and the C unit
-  tests in src/test_nn_extract.c are the independent
-  anchors).
-- test_attack_features_hand_computed: attack plane indices from
-  hand computation, including the pawn-attacks-bishop exclusion.
+  from the C library with tools/make_nn_extract_golden.py; the
+  hand-computed cases below and the C unit tests in
+  src/test_nn_extract.c are the independent anchors).
+- test_attack_features_hand_computed: attack plane indices from hand
+  computation, covering both feature blocks (opponent-attacks-own
+  planes 0..23 and own-attacks-own planes 24..47), the piece-type-
+  specific victim ranges (pawn: knight/rook only), and the
+  same-type from < to deduplication.
 - test_invalid_records_cross: C validation (the arbiter) and
   BpdRecord.validate() agree on a battery of invalid records.
 - test_parity_with_python_features: C piece/pawn indices are
@@ -56,12 +59,12 @@ def test_constants():
     k = cfeatures.constants()
     assert k.n_features == 11 * 32 * 64
     assert k.n_pawn_features == 4560
-    assert k.n_attack_features == 56 * 64 * 64
+    assert k.n_attack_features == 48 * 64 * 64
     assert k.accumulator_size == 256
     assert k.max_piece_features == 36
     assert k.max_pawn_features == 128
     assert k.max_attack_features == 48
-    assert k.phase_count == 4
+    assert k.phase_count == 8
 
 
 def test_constants_sync():
@@ -81,49 +84,79 @@ def test_constants_sync():
     assert k.max_attack_features == cfeatures.MAX_ATTACK_FEATURES
 
 
-def _phase_masks(board: np.ndarray) -> list[int]:
-    """Python oracle for nn_phase_masks(): total non-pawn pieces
-    (both sides), buckets of three, plus the adjacent higher phase at
-    the top of a bucket (counts 2, 5, 8)."""
+def _phase_masks(board: np.ndarray) -> tuple[list[int], int]:
+    """Python oracle for nn_phase_masks()/nn_phase_index(): total
+    non-pawn pieces (both sides), buckets of two (count / 2, clamped
+    to 7), plus the adjacent phase at a bucket boundary (counts
+    1..15: the higher phase for odd counts, the lower one for even
+    counts).  Returns (masks, phase_index)."""
     count = int(np.sum((np.abs(board) >= 2) & (np.abs(board) <= 5)))
-    phase = min(count // 3, NN_PHASE_COUNT - 1)
+    phase = min(count // 2, NN_PHASE_COUNT - 1)
     masks = [0] * NN_PHASE_COUNT
     masks[phase] = 1
-    if phase < NN_PHASE_COUNT - 1 and count % 3 == 2:
+    if phase < NN_PHASE_COUNT - 1 and count % 2 == 1:
         masks[phase + 1] = 1
-    return masks
+    if phase > 0 and count % 2 == 0:
+        masks[phase - 1] = 1
+    return masks, phase
 
 
 def test_phase_masks_cross():
-    """The C library's per-record active-phase masks must match the
-    Python oracle on a battery of positions covering every phase and
-    both boundary doubles (EPDs verified against the C pipeline)."""
+    """The C library's per-record active-phase masks and phase index
+    must match the Python oracle on a battery of positions covering
+    every phase, both boundary orientations, and the count clamp
+    (EPDs verified against the C pipeline)."""
     specs = [
-        # (epd, expected count, expected masks)
-        ("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -", 14, [0, 0, 0, 1]),
-        ("r7/8/8/8/8/8/4K2k/8 w - -", 1, [1, 0, 0, 0]),
-        ("3r1r2/8/8/8/8/8/4K2k/8 w - -", 2, [1, 1, 0, 0]),
-        ("2R1r1r1/8/8/8/8/8/4K2k/8 w - -", 3, [0, 1, 0, 0]),
-        ("3rr3/8/8/8/8/8/2RRR3/K6k w - -", 5, [0, 1, 1, 0]),
+        # (epd, expected count, expected masks, expected phase_index)
+        ("8/8/8/8/8/8/8/K6k w - -", 0, [1, 0, 0, 0, 0, 0, 0, 0], 0),
+        ("r7/8/8/8/8/8/4K2k/8 w - -", 1, [1, 1, 0, 0, 0, 0, 0, 0], 0),
+        ("3r1r2/8/8/8/8/8/4K2k/8 w - -", 2, [1, 1, 0, 0, 0, 0, 0, 0], 1),
+        ("2R1r1r1/8/8/8/8/8/4K2k/8 w - -", 3, [0, 1, 1, 0, 0, 0, 0, 0], 1),
+        ("3rr3/8/8/8/8/8/2RRR3/K6k w - -", 5, [0, 0, 1, 1, 0, 0, 0, 0], 2),
+        ("3rr3/8/8/8/8/8/2RRRR2/K6k w - -", 6, [0, 0, 1, 1, 0, 0, 0, 0], 3),
+        ("3rrrr1/8/8/8/8/8/2RRRR2/K6k w - -", 8, [0, 0, 0, 1, 1, 0, 0, 0], 4),
+        ("rrrrrrrr/8/8/8/8/8/4RR2/K6k w - -", 10, [0, 0, 0, 0, 1, 1, 0, 0], 5),
+        ("rrrrrrrr/8/8/8/8/8/2RRRR2/K6k w - -", 12, [0, 0, 0, 0, 0, 1, 1, 0], 6),
+        (
+            "rrrrrrrr/8/8/8/8/8/1RRRRRR/K6k w - -",
+            14,
+            [0, 0, 0, 0, 0, 0, 1, 1],
+            7,
+        ),
+        (
+            "rrrrrrrr/8/8/8/8/8/RRRRRRR1/K6k w - -",
+            15,
+            [0, 0, 0, 0, 0, 0, 0, 1],
+            7,
+        ),
+        (
+            "rrrrrrrr/8/8/8/8/8/RRRRRRRR/K6k w - -",
+            16,
+            [0, 0, 0, 0, 0, 0, 1, 1],
+            7,
+        ),
     ]
-    for epd, count, expected in specs:
+    for epd, count, expected, expected_index in specs:
         board = _board_from_epd(epd)
         assert int(np.sum((np.abs(board) >= 2) & (np.abs(board) <= 5))) == count, epd
         rec = encode_board(board, 0, 0)
         ex = cfeatures.extract(rec.encode(), 1)
         assert ex.valid[0] == 1, epd
         assert ex.phase[0].tolist() == expected, (epd, ex.phase[0].tolist())
-        assert ex.phase[0].tolist() == _phase_masks(board), epd
+        assert ex.phase[0].tolist() == _phase_masks(board)[0], epd
+        assert ex.phase_index[0] == expected_index, epd
+        assert ex.phase_index[0] == _phase_masks(board)[1], epd
 
 
 def test_phase_masks_invalid_zero():
-    """Invalid records carry an all-zero phase row (like their all -1
-    feature rows)."""
+    """Invalid records carry an all-zero phase row and phase_index 0
+    (like their all -1 feature rows)."""
     board = _board_from_epd("4K3/8/8/8/8/8/8/8 w - -")  # no black king
     rec = encode_board(board, 0, 0)
     ex = cfeatures.extract(rec.encode(), 1)
     assert ex.valid[0] == 0
     assert (ex.phase[0] == 0).all()
+    assert ex.phase_index[0] == 0
 
 
 def test_golden_bpd_test_bin():
@@ -133,6 +166,7 @@ def test_golden_bpd_test_bin():
     assert len(golden["records"]) == len(ex.valid)
     for i, rec in enumerate(golden["records"]):
         assert ex.valid[i] == rec["valid"], i
+        assert ex.phase_index[i] == rec["phase_index"], i
         if not rec["valid"]:
             continue
         assert ex.turn[i] == rec["turn"]
@@ -154,34 +188,54 @@ def test_attack_features_hand_computed():
         rec = encode_board(board, turn, score)
         return cfeatures.extract(rec.encode(), 1)
 
-    # White P b4 attacks B c5; the (Bishop, Pawn) direction is
-    # excluded because the pawn attacks the bishop.
+    # Black B c5 attacks white P b4: a feature of the WHITE side
+    # (opponent-attacks-own block, planes 0..23), in the white
+    # canonical frame (K e1 -> mirror 7):
+    # ATTACK_PLANE_SIZE * 9 + 64 * (34 ^ 7) + (25 ^ 7).
     ex = extract_epd("4k3/8/8/2b5/1P6/8/8/4K3 w - -", 0, 7)
     assert ex.valid[0] == 1
     assert (ex.feat_w[0] >= 0).sum() == 3
     assert (ex.feat_b[0] >= 0).sum() == 3
     assert (ex.pfeat_w[0] >= 0).sum() == 0
-    # (Pawn, Bishop) = plane 1; white king e1 -> flip 7:
-    # ATTACK_PLANE_SIZE*1 + 64*(25^7) + (34^7)
-    assert _active(ex.afeat_w[0]) == [ATTACK_PLANE_SIZE * 1 + 64 * 30 + 37]
+    # (Bishop, Pawn): plane (3-1)*5 + (1-2) = 9.
+    assert _active(ex.afeat_w[0]) == [ATTACK_PLANE_SIZE * 9 + 64 * 37 + 30]
+    # The reverse direction (P b4 "attacking" B c5) is not a feature:
+    # a pawn's victim range is knight/rook only.
     assert (ex.afeat_b[0] == -1).all()
 
-    # White N f3 attacks P g5; the black pawn attacks nothing.
+    # White N f3 attacks black P g5: a feature of the BLACK side
+    # (opponent-attacks-own block), in the black canonical frame
+    # (k e8 -> flip 0x38 + mirror 7, i.e. 0x3f):
+    # ATTACK_PLANE_SIZE * 4 + 64 * (21 ^ 0x3f) + (38 ^ 0x3f).
     ex = extract_epd("4k3/8/8/6p3/8/5N2/8/4K3 w - -", 0, -12)
     assert ex.valid[0] == 1
-    # (Knight, Pawn) = plane 4; ATTACK_PLANE_SIZE*4 + 64*(21^7) + (38^7)
-    assert _active(ex.afeat_w[0]) == [ATTACK_PLANE_SIZE * 4 + 64 * 18 + 33]
-    assert (ex.afeat_b[0] == -1).all()
+    # (Knight, Pawn): plane (2-1)*5 + (1-2) = 4.
+    assert _active(ex.afeat_b[0]) == [ATTACK_PLANE_SIZE * 4 + 64 * 42 + 25]
+    # The black pawn g5 attacks the empty squares f4/h4: no feature.
+    assert (ex.afeat_w[0] == -1).all()
 
-    # White B c1 attacks N f4 unblocked.  This is a sliding (magic
+    # White B c1 attacks black N f4 unblocked: a sliding (magic
     # bitboard) attack, the path that needs the engine's precomputed
     # tables (init_all) — it is empty if the library forgot to init.
+    # Black side's set, (Bishop, Knight) plane 10, black frame (0x3f):
+    # ATTACK_PLANE_SIZE * 10 + 64 * (2 ^ 0x3f) + (29 ^ 0x3f).
     ex = extract_epd("4k3/8/8/8/5n2/8/8/2B1K3 w - -", 0, 3)
     assert ex.valid[0] == 1
-    # (Bishop, Knight) = plane 10; white king e1 -> mirror 7:
-    # ATTACK_PLANE_SIZE*10 + 64*(2^7) + (29^7)
-    assert _active(ex.afeat_w[0]) == [ATTACK_PLANE_SIZE * 10 + 64 * 5 + 26]
-    # Black N f4 attacks nothing (no white piece on its reach squares).
+    assert _active(ex.afeat_b[0]) == [ATTACK_PLANE_SIZE * 10 + 64 * 61 + 34]
+    # The bishop's path reaches no white piece; nothing else attacks.
+    assert (ex.afeat_w[0] == -1).all()
+
+    # Own pieces attacking own pieces (OFFSET_DEFENDER block,
+    # planes 24..47): R a1's east ray ends on the friendly R e1 (the
+    # first blocker square is part of atkTo), plane 24 + (4-1)*5 +
+    # (4-2) = 41, white frame (mirror 7):
+    # ATTACK_PLANE_SIZE * 41 + 64 * (0 ^ 7) + (4 ^ 7).
+    # Same-type attacks are deduplicated to from < to, so the e1->a1
+    # and h1->e1 directions are dropped (the h1->e1 ray is blocked
+    # by the king on f1 anyway).
+    ex = extract_epd("4k3/8/8/8/8/8/8/R3RK1R w - -", 0, 0)
+    assert ex.valid[0] == 1
+    assert _active(ex.afeat_w[0]) == [ATTACK_PLANE_SIZE * 41 + 64 * 7 + 3]
     assert (ex.afeat_b[0] == -1).all()
 
 

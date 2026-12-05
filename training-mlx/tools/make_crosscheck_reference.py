@@ -39,8 +39,9 @@ OUT = ROOT / "tests" / "data" / "crosscheck_reference.json"
 
 # Must mirror the EPD table of nn_crosscheck.c exactly (same order,
 # same strings): the reference stores EPS[n] against the position with
-# index n in the C dump.  Phases covered: 3, 3, 3, 2, 3, 3, 0,
-# 0/1 (boundary), 1.
+# index n in the C dump.  Phases covered (8-phase, buckets of two):
+# 7, 7, 6 (6/7 boundary), 3 (2/3 boundary), 7, 3 (2/3 boundary),
+# 0 (0/1 boundary), 1 (0/1 boundary), 1 (1/2 boundary).
 EPS = [
     "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -",
     "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq -",
@@ -95,17 +96,18 @@ while i < len(lines):
     if lines[i].startswith("POS "):
         n = int(lines[i].split()[1])
         turn = int(lines[i].split()[-1])
-        # PHASE = the engine's nn_phase_index() (single hard switch),
-        # PMASKS = the 0/1 active-head masks of nn_phase_masks().
+        # PHASE = the engine's nn_phase_index() (single hard switch,
+        # stored as "phase"), PMASKS = the 0/1 active-head masks of
+        # nn_phase_masks().  The index may be the HIGHER of the two
+        # active heads (even non-pawn counts), so only membership is
+        # checked here.
         assert lines[i + 1].startswith("PHASE "), lines[i + 1]
         phase = int(lines[i + 1].split()[1])
         assert lines[i + 2].startswith("PMASKS "), lines[i + 2]
         pmasks = [int(x) for x in lines[i + 2].split()[1:]]
         assert all(x in (0, 1) for x in pmasks)
-        assert phase == min(j for j, x in enumerate(pmasks) if x), (
-            phase,
-            pmasks,
-        )
+        assert len(pmasks) == NN_PHASE_COUNT, pmasks
+        assert pmasks[phase] == 1, (phase, pmasks)
         acc_w = np.array(lines[i + 3].split(), dtype=np.int32)
         acc_b = np.array(lines[i + 4].split(), dtype=np.int32)
         i += 5
