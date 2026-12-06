@@ -1418,7 +1418,7 @@ static NnLoadWeightsResult nn_check_header(const WeightsHeader *header) {
 }
 
 const char *nn_net_name(char *buffer, size_t length) {
-    snprintf(buffer, length, "%s (%.*s)", nn_header.wh_name, 10,
+    snprintf(buffer, length, "%s, %.*s", nn_header.wh_name, 10,
              nn_header.wh_date);
     return buffer;
 }

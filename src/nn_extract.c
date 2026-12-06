@@ -53,6 +53,8 @@
 #include <stdint.h>
 #include <string.h>
 
+// #define DEBUG
+
 /*
  * The extraction entry points need the engine's precomputed tables
  * (most importantly the magic bitboard tables behind the bishop,
@@ -128,7 +130,7 @@ static bool bpd_record_valid(const BinaryPosition *bp) {
 }
 
 // Determines the importance of the actual game result
-static const double lambda = 0.93;
+static const double lambda = 0.955;
 static const double scale = 10000;
 
 static int32_t nn_score(BinaryPosition *p) {

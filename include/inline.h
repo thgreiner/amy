@@ -128,7 +128,6 @@ static inline int int_sqrt(int x) {
     if (x <= 0) {
         return 0;
     }
-
 #if HAVE___BUILTIN_CLZ
     int estimate = 1 << ((32 - __builtin_clz(x)) / 2);
 #else
@@ -136,6 +135,16 @@ static inline int int_sqrt(int x) {
 #endif
     estimate = (estimate + x / estimate) / 2;
     return (estimate + x / estimate) / 2;
+}
+
+static inline int clamp(int value, int min_value, int max_value) {
+    if (value <= min_value) {
+        return min_value;
+    } else if (value >= max_value) {
+        return max_value;
+    } else {
+        return value;
+    }
 }
 
 #endif /* INLINE_H */

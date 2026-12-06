@@ -32,7 +32,7 @@
 #ifndef RUNNING_AVERAGE_H
 #define RUNNING_AVERAGE_H
 
-#define WINDOW_SIZE 4096
+#define WINDOW_SIZE 8192
 
 typedef struct {
     int ra_buffer[WINDOW_SIZE];

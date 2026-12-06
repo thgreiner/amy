@@ -1874,7 +1874,12 @@ void dbase_show_position(Position *p) {
 
     nn_compute_score(p);
 
-    print(0, "        +---+---+---+---+---+---+---+---+\n");
+    print(0, "\n   Attack Map: ");
+    print_attack_map(p, Black, true);
+    print(0, "   Defence Map: ");
+    print_attack_map(p, Black, false);
+
+    print(0, "\n        +---+---+---+---+---+---+---+---+\n");
     for (rk = 7; rk >= 0; rk--) {
         char indicator =
             ((rk == 7) && (p->turn)) || ((rk == 0) && (!p->turn)) ? '>' : ' ';
@@ -1898,14 +1903,6 @@ void dbase_show_position(Position *p) {
             }
         }
         switch (rk) {
-        case 7:
-            print(0, "|   Attack Map: ");
-            print_attack_map(p, Black, true);
-            break;
-        case 6:
-            print(0, "|   Defence Map: ");
-            print_attack_map(p, Black, false);
-            break;
         case 5:
             print(0, "|   Hashkey: %llx\n", p->hkey);
             break;
@@ -1937,21 +1934,18 @@ void dbase_show_position(Position *p) {
             print(0, "|   Index: %d Phase: %d\n", RECOGNIZER_INDEX(p),
                   nn_phase_index(p));
             break;
-        case 1:
-            print(0, "|   Defence Map: ");
-            print_attack_map(p, White, false);
-            break;
-        case 0:
-            print(0, "|   Attack Map: ");
-            print_attack_map(p, White, true);
-            break;
         default:
             print(0, "|\n");
             break;
         }
         print(0, "        +---+---+---+---+---+---+---+---+\n");
     }
-    print(0, "          a   b   c   d   e   f   g   h\n");
+    print(0, "          a   b   c   d   e   f   g   h\n\n");
+    print(0, "    Defence Map: ");
+    print_attack_map(p, White, false);
+    print(0, "    Attack Map: ");
+    print_attack_map(p, White, true);
+    print(0, "\n");
 }
 
 /*

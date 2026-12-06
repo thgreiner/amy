@@ -150,6 +150,8 @@ static int next_get_history_value(SearchData *sd, int mask) {
 
     int value = sd->history_tab[p->turn][mask];
 
+    assert(sd->ply > 0);
+
     if (sd->ply <= LOW_PLY_HISTORY_SIZE) {
         value += sd->low_ply_history_tab[sd->ply - 1][mask] * 8 / (2 * sd->ply + 1);
     }
@@ -159,27 +161,23 @@ static int next_get_history_value(SearchData *sd, int mask) {
 
 static const int max_history_value = 32767;
 
+static void update_history(int16_t *history_tab, int value) {
+    *history_tab += (int16_t) (value - ABS(value) * (*history_tab) / max_history_value);
+}
+
 /*
  * Update the history entry with the given value.
  */
 void next_update_history(SearchData *sd, int mask, int value) {
     Position *p = sd->position;
 
-    if (value > max_history_value) {
-        value = max_history_value;
-    } else if (value < -max_history_value) {
-        value = -max_history_value;
-    }
+    value = clamp(value, -max_history_value, max_history_value);
 
-    sd->history_tab[p->turn][mask] +=
-        (int16_t)(value - ABS(value) * (sd->history_tab[p->turn][mask]) /
-                              max_history_value);
+    update_history(&sd->history_tab[p->turn][mask], value);
 
     if (sd->ply <= LOW_PLY_HISTORY_SIZE) {
-        sd->low_ply_history_tab[sd->ply - 1][mask] +=
-            (int16_t)(value - ABS(value) *
-                                  (sd->low_ply_history_tab[sd->ply - 1][mask]) /
-                                  max_history_value);
+        assert(sd->ply > 0);
+        update_history(&sd->low_ply_history_tab[sd->ply - 1][mask], value);
     }
 }
 

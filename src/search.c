@@ -79,7 +79,7 @@
 #define DEFERRED_DEPTH_OFFSET 32768
 
 // Define this to get insights on fail-high nodes that take very long
-#undef FORENSICS
+#define FORENSICS
 
 /*
  * We use fractional ply extensions.
@@ -94,7 +94,7 @@ static const int OnePly = 16;
  * discovered check.
  */
 
-static const int ExtendInCheck = 16;
+static const int ExtendInCheck = 12;
 static const int ExtendDoubleCheck = 4;
 static const int ExtendDiscoveredCheck = 4;
 static const int ExtendSingularReply = 12;
@@ -306,6 +306,8 @@ static bool search_is_recapture(int piece1, int piece2) {
     }
 }
 
+static const bool skip_check_extend = false;
+
 /*
  * Decide wether to extend the check due to the following conditions:
  *  - double check
@@ -313,8 +315,9 @@ static bool search_is_recapture(int piece1, int piece2) {
  *  - check with only one legal response
  *
  */
-
 static int search_check_extend(Position *p) {
+    if (skip_check_extend) return 0;
+
     int kp = p->kingSq[p->turn];
     BitBoard att;
 
@@ -333,7 +336,7 @@ static int search_check_extend(Position *p) {
         int i;
         int cnt = 0;
 
-        DblExt++;
+        // DblExt++;
 
         ff = KingEPM[kp] & ~p->mask[p->turn][0];
         att &= p->slidingPieces;
@@ -350,7 +353,7 @@ static int search_check_extend(Position *p) {
             if (!(p->atkFr[i] & p->mask[OPP(p->turn)][0]))
                 cnt++;
             if (cnt > 1)
-                return ExtendDoubleCheck;
+                return 0; // ExtendDoubleCheck;
         }
     } else {
         BitBoard ff;
@@ -364,8 +367,8 @@ static int search_check_extend(Position *p) {
 
         /* discovered check */
         if (atp != M_TO((p->actLog - 1)->gl_Move)) {
-            DiscExt++;
-            nd = ExtendDiscoveredCheck;
+            // DiscExt++;
+            nd = 0; // ExtendDiscoveredCheck;
         }
 
         ff = KingEPM[kp] & ~p->mask[p->turn][0];
