@@ -79,7 +79,7 @@
 #define DEFERRED_DEPTH_OFFSET 32768
 
 // Define this to get insights on fail-high nodes that take very long
-#define FORENSICS
+#undef FORENSICS
 
 /*
  * We use fractional ply extensions.
@@ -95,8 +95,6 @@ static const int OnePly = 16;
  */
 
 static const int ExtendInCheck = 12;
-static const int ExtendDoubleCheck = 4;
-static const int ExtendDiscoveredCheck = 4;
 static const int ExtendSingularReply = 12;
 
 /*
@@ -316,7 +314,8 @@ static const bool skip_check_extend = false;
  *
  */
 static int search_check_extend(Position *p) {
-    if (skip_check_extend) return 0;
+    if (skip_check_extend)
+        return 0;
 
     int kp = p->kingSq[p->turn];
     BitBoard att;
@@ -1227,7 +1226,8 @@ static int search_negascout(SearchData *sd, const int alpha, const int beta,
 EXIT:
 
 #ifdef FORENSICS
-    unsigned long nodes_per_position = sd->nodes_cnt + sd->qnodes_cnt - nodes_at_start;
+    unsigned long nodes_per_position =
+        sd->nodes_cnt + sd->qnodes_cnt - nodes_at_start;
 
     if (outlier_is_outlier(nodes_per_position) && sd->ply > 1 &&
         nodes_per_position > 500000 && best >= beta && moves_tried > 1 &&
@@ -1787,11 +1787,9 @@ final:
               elapsed, utils_format_count(nps, buf2, sizeof(buf2)));
 
         print(2,
-              "Extensions: Check: %s  DblChk: %s  DiscChk: %s  SingReply: %s\n"
-              "            Recapture: %s   Passed Pawn: %s   Zugzwang: %s\n",
+              "Extensions: Check: %s  SingReply: %s  Recapture: %s\n"
+              "            Passed Pawn: %s  Zugzwang: %s\n",
               utils_format_count(ChkExt, buf1, sizeof(buf1)),
-              utils_format_count(DblExt, buf2, sizeof(buf2)),
-              utils_format_count(DiscExt, buf3, sizeof(buf3)),
               utils_format_count(SingExt, buf4, sizeof(buf4)),
               utils_format_count(RCExt, buf5, sizeof(buf5)),
               utils_format_count(PPExt, buf6, sizeof(buf6)),

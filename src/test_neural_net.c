@@ -666,7 +666,8 @@ static void test_maxpos_state(void) {
      * within the documented Pawn..Queen band. */
     assert(p->maxpos_state[p->turn].ra_pos.ra_index == 1);
     assert(p->maxpos_state[p->turn].ra_pos_sq.ra_index == 1);
-    assert(p->maxpos_state[p->turn].maxpos >= 1000 && p->maxpos_state[p->turn].maxpos <= 11000);
+    assert(p->maxpos_state[p->turn].maxpos >= 1000 &&
+           p->maxpos_state[p->turn].maxpos <= 11000);
 
     /* Cloning copies the state; re-initialization re-seeds it. */
     Position *c = dbase_clone_position(p);

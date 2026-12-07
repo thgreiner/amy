@@ -200,7 +200,7 @@ static NnLoadWeightsResult nn_load_weights(const char *);
  * Do the pre-search initialization of evaluation.
  */
 void nn_eval_init(Position *p) {
-    for (int turn=0; turn < 2; turn++) {
+    for (int turn = 0; turn < 2; turn++) {
         p->maxpos_state[turn].maxpos = MaxPosInit;
         ra_init(&p->maxpos_state[turn].ra_pos, 0);
         ra_init(&p->maxpos_state[turn].ra_pos_sq, 1000);
@@ -707,7 +707,7 @@ int nn_compute_score(Position *p) {
            HIDDEN_2_SIZE * sizeof(int32_t));
 
     // residual connection
-    for (int i=0; i< HIDDEN_2_SIZE; i++) {
+    for (int i = 0; i < HIDDEN_2_SIZE; i++) {
         hidden_layer_2_q[i] += hidden_layer_1_q[i];
     }
 
@@ -816,8 +816,8 @@ static void nn_update_maxpos(Position *p, int score) {
     assert(scaled_pos_score < 32767);
 
     int avg_pos = ra_update(&state->ra_pos, scaled_pos_score);
-    int avg_pos_sq = ra_update(&state->ra_pos_sq,
-                               scaled_pos_score * scaled_pos_score);
+    int avg_pos_sq =
+        ra_update(&state->ra_pos_sq, scaled_pos_score * scaled_pos_score);
 
     assert(avg_pos_sq >= 0);
 

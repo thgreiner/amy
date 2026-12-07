@@ -62,7 +62,6 @@ typedef struct {
     SearchPhase st_generated; // The SearchPhase that generated the last move
     move_t st_hashmove;
     move_t st_k1, st_k2, st_kl, st_cm, st_k3;
-    unsigned int history_index;
 } SearchStatus;
 
 typedef struct {
