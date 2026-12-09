@@ -29,21 +29,44 @@
 
 */
 
+#include "attack_map.h"
 #include "bitboard.h"
 #include "dbase.h"
+#include "init.h"
 #include "intset_sorted.h"
 #include "utils.h"
 
+#include <assert.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 
-#define OFFSET_DEFENDER 24
+// Maps (attacker, defender) to plane index
+static int8_t am_plane_index[Queen + 1][Queen + 1];
 
-static int am_index(int attacker, int victim, int from, int to, int offset) {
-    int plane = (attacker - 1) * 5 + victim - 2;
+// Maps plane index to attacker
+static int8_t am_attacker_by_plane_index[21];
+
+// Maps plane index to defender
+static int8_t am_defender_by_plane_index[21];
+
+// Maps attacker + from/to square to index
+static uint16_t am_attack_index[Queen][4096];
+
+// Maps attacker + index to from/to
+static uint16_t am_attack_index_reverse[Queen][AM_PLANE_SIZE];
+
+static int am_index(int attacker, int defender, int from, int to, int offset) {
+    int plane = am_plane_index[attacker][defender];
+
+    assert(plane != -1);
+
     int sq = from * 64 + to;
+    int index = am_attack_index[attacker - 1][sq];
 
-    return 64 * 64 * (plane + offset) + sq;
+    assert(index != UINT16_MAX);
+
+    return AM_PLANE_SIZE * (plane + offset) + index;
 }
 
 /*
@@ -165,11 +188,13 @@ void am_compute_attack_maps(const Position *p, IntSetSorted *indexes_w,
     am_compute_all_attacks_of_side(p, Black, White, indexes_w,
                                    am_side_mirror(p, White), 0);
     am_compute_all_attacks_of_side(p, White, White, indexes_w,
-                                   am_side_mirror(p, White), OFFSET_DEFENDER);
+                                   am_side_mirror(p, White),
+                                   AM_OFFSET_DEFENDER);
     am_compute_all_attacks_of_side(p, White, Black, indexes_b,
                                    am_side_mirror(p, Black), 0);
     am_compute_all_attacks_of_side(p, Black, Black, indexes_b,
-                                   am_side_mirror(p, Black), OFFSET_DEFENDER);
+                                   am_side_mirror(p, Black),
+                                   AM_OFFSET_DEFENDER);
 }
 
 /*
@@ -184,7 +209,7 @@ int am_compute_attack_indices(const Position *p, int side, int *out, int cap) {
     am_compute_all_attacks_of_side(p, !side, side, &indexes,
                                    am_side_mirror(p, side), 0);
     am_compute_all_attacks_of_side(p, side, side, &indexes,
-                                   am_side_mirror(p, side), OFFSET_DEFENDER);
+                                   am_side_mirror(p, side), AM_OFFSET_DEFENDER);
 
     size_t n = intset_sorted_count(&indexes);
     if ((int)n > cap) {
@@ -204,20 +229,147 @@ int am_compute_attack_indices(const Position *p, int side, int *out, int cap) {
  */
 void am_attack_index_to_string(const Position *p, int side, int index,
                                char *buffer) {
-    int mirror = am_side_mirror(p, side);
-    int to = (index & 63) ^ mirror;
-    int from = ((index >> 6) & 63) ^ mirror;
-    int plane = index / 4096;
 
+    int plane = index / AM_PLANE_SIZE;
     const char *symbol = "x";
 
-    if (plane >= OFFSET_DEFENDER) {
-        plane -= OFFSET_DEFENDER;
+    if (plane >= AM_OFFSET_DEFENDER) {
+        plane -= AM_OFFSET_DEFENDER;
         symbol = RIGHT_ARROW_UTF8;
     }
 
-    int attacker = (plane + 1) / 5 + 1;
+    int attacker = am_attacker_by_plane_index[plane];
+    int defender = am_defender_by_plane_index[plane];
+
+    int mirror = am_side_mirror(p, side);
+    int from_to = am_attack_index_reverse[attacker - 1][index % AM_PLANE_SIZE];
+
+    int to = (from_to & 63) ^ mirror;
+    int from = ((from_to >> 6) & 63) ^ mirror;
+
+    assert(defender == TYPE(p->piece[to]));
 
     snprintf(buffer, 9, "%c%c%c%s%c%c", PieceName[attacker], SQUARE(from),
              symbol, SQUARE(to));
+}
+
+static void am_add_attacker_defender_index(int attacker, int defender,
+                                           int plane) {
+    am_plane_index[attacker][defender] = (int8_t)plane;
+    am_attacker_by_plane_index[plane] = (int8_t)attacker;
+    am_defender_by_plane_index[plane] = (int8_t)defender;
+}
+
+static void am_add_attack_index(int attacker, int from_to, int index) {
+    am_attack_index[attacker - 1][from_to] = (uint16_t)index;
+    am_attack_index_reverse[attacker - 1][index] = (uint16_t)from_to;
+}
+
+void am_init_indexes(void) {
+    for (int att = 0; att <= Queen; att++) {
+        for (int def = 0; def <= Queen; def++) {
+            am_plane_index[att][def] = -1;
+        }
+    }
+
+    int16_t plane_index = 0;
+
+    am_add_attacker_defender_index(Pawn, Knight, plane_index++);
+    am_add_attacker_defender_index(Pawn, Rook, plane_index++);
+
+    for (int def = Pawn; def <= Queen; def++) {
+        am_add_attacker_defender_index(Knight, def, plane_index++);
+    }
+
+    for (int def = Pawn; def <= Rook; def++) {
+        am_add_attacker_defender_index(Bishop, def, plane_index++);
+    }
+
+    for (int def = Pawn; def <= Rook; def++) {
+        am_add_attacker_defender_index(Rook, def, plane_index++);
+    }
+
+    for (int def = Pawn; def <= Queen; def++) {
+        am_add_attacker_defender_index(Queen, def, plane_index++);
+    }
+
+    print(1, "Created indexes for %d planes.\n", plane_index);
+
+    for (int pc = Pawn; pc <= Queen; pc++) {
+        for (int from_to = 0; from_to < 4096; from_to++) {
+            am_attack_index[pc - 1][from_to] = UINT16_MAX;
+        }
+        for (int i = 0; i < AM_PLANE_SIZE; i++) {
+            am_attack_index_reverse[pc - 1][i] = UINT16_MAX;
+        }
+    }
+
+    uint16_t count = 0;
+    for (int from = 0; from < 64; from++) {
+
+        BitBoard targets = PawnEPM[White][from] | PawnEPM[Black][from];
+
+        while (targets) {
+            int to = bitboard_find_set_bit(targets);
+            targets &= targets - 1;
+
+            am_add_attack_index(Pawn, from * 64 + to, count++);
+        }
+    }
+
+    print(1, "Created indexes for Pawns: %d\n", count);
+
+    count = 0;
+    for (int from = 0; from < 64; from++) {
+        BitBoard targets = KnightEPM[from];
+
+        while (targets) {
+            int to = bitboard_find_set_bit(targets);
+            targets &= targets - 1;
+
+            am_add_attack_index(Knight, from * 64 + to, count++);
+        }
+    }
+    print(1, "Created indexes for Knights: %d\n", count);
+
+    count = 0;
+    for (int from = 0; from < 64; from++) {
+        BitBoard targets = BishopEPM[from];
+
+        while (targets) {
+            int to = bitboard_find_set_bit(targets);
+            targets &= targets - 1;
+
+            am_add_attack_index(Bishop, from * 64 + to, count++);
+        }
+    }
+
+    print(1, "Created indexes for Bishops: %d\n", count);
+
+    count = 0;
+    for (int from = 0; from < 64; from++) {
+        BitBoard targets = RookEPM[from];
+
+        while (targets) {
+            int to = bitboard_find_set_bit(targets);
+            targets &= targets - 1;
+
+            am_add_attack_index(Rook, from * 64 + to, count++);
+        }
+    }
+    print(1, "Created indexes for Rooks: %d\n", count);
+
+    count = 0;
+    for (int from = 0; from < 64; from++) {
+        BitBoard targets = QueenEPM[from];
+
+        while (targets) {
+            int to = bitboard_find_set_bit(targets);
+            targets &= targets - 1;
+
+            am_add_attack_index(Queen, from * 64 + to, count++);
+        }
+    }
+
+    print(1, "Created indexes for Queens: %d\n", count);
 }

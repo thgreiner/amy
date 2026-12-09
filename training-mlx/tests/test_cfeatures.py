@@ -13,7 +13,7 @@ these tests pin its ABI and output:
   src/test_nn_extract.c are the independent anchors).
 - test_attack_features_hand_computed: attack plane indices from hand
   computation, covering both feature blocks (opponent-attacks-own
-  planes 0..23 and own-attacks-own planes 24..47), the piece-type-
+  planes 0..19 and own-attacks-own planes 20..39), the piece-type-
   specific victim ranges (pawn: knight/rook only), and the
   same-type from < to deduplication.
 - test_invalid_records_cross: C validation (the arbiter) and
@@ -59,7 +59,7 @@ def test_constants():
     k = cfeatures.constants()
     assert k.n_features == 11 * 32 * 64
     assert k.n_pawn_features == 4560
-    assert k.n_attack_features == 48 * 64 * 64
+    assert k.n_attack_features == 2 * 20 * ATTACK_PLANE_SIZE
     assert k.accumulator_size == 256
     assert k.max_piece_features == 36
     assert k.max_pawn_features == 128
@@ -189,53 +189,56 @@ def test_attack_features_hand_computed():
         return cfeatures.extract(rec.encode(), 1)
 
     # Black B c5 attacks white P b4: a feature of the WHITE side
-    # (opponent-attacks-own block, planes 0..23), in the white
-    # canonical frame (K e1 -> mirror 7):
-    # ATTACK_PLANE_SIZE * 9 + 64 * (34 ^ 7) + (25 ^ 7).
+    # (opponent-attacks-own block, planes 0..19), in the white
+    # canonical frame (K e1 -> mirror 7): the (Bishop, Pawn) plane 7,
+    # attack-pair index 338 (the enumeration index of the mirrored
+    # pair c5^7 = 37, b4^7 = 30 within the bishop's attack set).
     ex = extract_epd("4k3/8/8/2b5/1P6/8/8/4K3 w - -", 0, 7)
     assert ex.valid[0] == 1
     assert (ex.feat_w[0] >= 0).sum() == 3
     assert (ex.feat_b[0] >= 0).sum() == 3
     assert (ex.pfeat_w[0] >= 0).sum() == 0
-    # (Bishop, Pawn): plane (3-1)*5 + (1-2) = 9.
-    assert _active(ex.afeat_w[0]) == [ATTACK_PLANE_SIZE * 9 + 64 * 37 + 30]
+    # (Bishop, Pawn): plane 2 + 5 (knight's five defenders) + 0 = 7.
+    assert _active(ex.afeat_w[0]) == [ATTACK_PLANE_SIZE * 7 + 338]
     # The reverse direction (P b4 "attacking" B c5) is not a feature:
     # a pawn's victim range is knight/rook only.
     assert (ex.afeat_b[0] == -1).all()
 
     # White N f3 attacks black P g5: a feature of the BLACK side
     # (opponent-attacks-own block), in the black canonical frame
-    # (k e8 -> flip 0x38 + mirror 7, i.e. 0x3f):
-    # ATTACK_PLANE_SIZE * 4 + 64 * (21 ^ 0x3f) + (38 ^ 0x3f).
+    # (k e8 -> flip 0x38 + mirror 7, i.e. 0x3f): the (Knight, Pawn)
+    # plane 2, attack-pair index 230 (mirrored pair f3^0x3f = 42,
+    # g5^0x3f = 25).
     ex = extract_epd("4k3/8/8/6p3/8/5N2/8/4K3 w - -", 0, -12)
     assert ex.valid[0] == 1
-    # (Knight, Pawn): plane (2-1)*5 + (1-2) = 4.
-    assert _active(ex.afeat_b[0]) == [ATTACK_PLANE_SIZE * 4 + 64 * 42 + 25]
+    # (Knight, Pawn): plane 2 (knight's first defender is the pawn).
+    assert _active(ex.afeat_b[0]) == [ATTACK_PLANE_SIZE * 2 + 230]
     # The black pawn g5 attacks the empty squares f4/h4: no feature.
     assert (ex.afeat_w[0] == -1).all()
 
     # White B c1 attacks black N f4 unblocked: a sliding (magic
     # bitboard) attack, the path that needs the engine's precomputed
     # tables (init_all) — it is empty if the library forgot to init.
-    # Black side's set, (Bishop, Knight) plane 10, black frame (0x3f):
-    # ATTACK_PLANE_SIZE * 10 + 64 * (2 ^ 0x3f) + (29 ^ 0x3f).
+    # Black side's set, the (Bishop, Knight) plane 8 (bishop's second
+    # defender), black frame (0x3f): attack-pair index 541 for the
+    # mirrored pair c1^0x3f = 61, f4^0x3f = 34.
     ex = extract_epd("4k3/8/8/8/5n2/8/8/2B1K3 w - -", 0, 3)
     assert ex.valid[0] == 1
-    assert _active(ex.afeat_b[0]) == [ATTACK_PLANE_SIZE * 10 + 64 * 61 + 34]
+    assert _active(ex.afeat_b[0]) == [ATTACK_PLANE_SIZE * 8 + 541]
     # The bishop's path reaches no white piece; nothing else attacks.
     assert (ex.afeat_w[0] == -1).all()
 
-    # Own pieces attacking own pieces (OFFSET_DEFENDER block,
-    # planes 24..47): R a1's east ray ends on the friendly R e1 (the
-    # first blocker square is part of atkTo), plane 24 + (4-1)*5 +
-    # (4-2) = 41, white frame (mirror 7):
-    # ATTACK_PLANE_SIZE * 41 + 64 * (0 ^ 7) + (4 ^ 7).
+    # Own pieces attacking own pieces (AM_OFFSET_DEFENDER block,
+    # planes 20..39): R a1's east ray ends on the friendly R e1 (the
+    # first blocker square is part of atkTo); the (Rook, Rook) plane
+    # is 14, plus the 20-plane offset = 34, attack-pair index 101
+    # for the mirrored pair a1^7 = 7, e1^7 = 3, white frame.
     # Same-type attacks are deduplicated to from < to, so the e1->a1
     # and h1->e1 directions are dropped (the h1->e1 ray is blocked
     # by the king on f1 anyway).
     ex = extract_epd("4k3/8/8/8/8/8/8/R3RK1R w - -", 0, 0)
     assert ex.valid[0] == 1
-    assert _active(ex.afeat_w[0]) == [ATTACK_PLANE_SIZE * 41 + 64 * 7 + 3]
+    assert _active(ex.afeat_w[0]) == [ATTACK_PLANE_SIZE * 34 + 101]
     assert (ex.afeat_b[0] == -1).all()
 
 

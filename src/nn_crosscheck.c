@@ -130,6 +130,7 @@ int main(void) {
     utils_open_log_file("Amy.log");
     movedata_init();
     init_all();
+    am_init_indexes();
     ht_init();
     ht_allocate();
 

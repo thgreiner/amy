@@ -68,6 +68,7 @@ static int nn_extract_initialized = 0;
 static void nn_extract_ensure_init(void) {
     if (!nn_extract_initialized) {
         init_all();
+        am_init_indexes();
         nn_extract_initialized = 1;
     }
 }

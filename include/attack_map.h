@@ -4,7 +4,13 @@
 #include "dbase.h"
 #include "intset_sorted.h"
 
-#define N_ATTACK_FEATURES (48 * 4096)
+#define AM_OFFSET_DEFENDER 20
+
+#define AM_PLANE_SIZE 1456
+
+#define N_ATTACK_FEATURES (2 * AM_OFFSET_DEFENDER * AM_PLANE_SIZE)
+
+void am_init_indexes(void);
 
 void am_compute_attack_maps(const Position *, IntSetSorted *, IntSetSorted *);
 

@@ -152,13 +152,12 @@ static void test_promotion(void) {
     Position *p = dbase_create_position_from_epd(
         "3r1k2/p3qppP/8/3p4/3r4/5QP1/P4PB1/4R1K1 w - -");
 
-    int expected_w_before[] = {93379, 177290, 177297, 185481};
-    int expected_w_after[] = {93379, 177290, 177297, 185481};
+    int expected_w_before[] = {27383, 51356, 51359, 54267};
+    int expected_b_before[] = {22806, 22812, 45201, 45643, 51200, 51204, 55565};
 
-    int expected_b_before[] = {80522,  80540,  155932, 157980,
-                               176842, 176847, 189124};
-    int expected_b_after[] = {77833,  80522,  80540,  155932,
-                              157980, 176842, 176847, 189124};
+    int expected_w_after[] = {27383, 51356, 51359, 54267};
+    int expected_b_after[] = {21848, 22806, 22812, 45201,
+                              45643, 51200, 51204, 55565};
 
     nn_init_accumulator(p);
     nn_validate_weights(p);
@@ -207,15 +206,14 @@ static void test_castle(void) {
     Position *p = dbase_create_position_from_epd(
         "r1bqkb1r/pppp1ppp/2n2n2/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq -");
 
-    int expected_w_before[] = {19099,  98898,  115084, 115848, 115852,
-                               135500, 135502, 155656, 156111, 160198,
-                               176396, 176397, 180498, 184581};
-    int expected_b[] = {19099,  42901,  98898,  99093,  99221,  115848, 115852,
-                        116047, 116059, 132420, 135305, 135500, 135502, 155656,
-                        156111, 163842, 164293, 176396, 176397, 180498, 184581};
-    int expected_w_after[] = {19099,  98898,  115084, 115848, 115852, 135500,
-                              135502, 149890, 155786, 156111, 160198, 176396,
-                              176397, 180498, 184581, 188674};
+    int expected_w_before[] = {3143,  29139, 32053, 32108, 32109, 39347, 39348,
+                               45143, 45241, 46696, 51052, 51053, 52510, 53960};
+    int expected_b[] = {3143,  11914, 29139, 29151, 29158, 32108, 32109,
+                        32133, 32134, 37954, 39326, 39347, 39348, 45143,
+                        45241, 48049, 48151, 51052, 51053, 52510, 53960};
+    int expected_w_after[] = {3143,  29139, 32053, 32108, 32109, 39347,
+                              39348, 44024, 45171, 45241, 46696, 51052,
+                              51053, 52510, 53960, 55414};
 
     nn_init_accumulator(p);
     nn_validate_weights(p);
@@ -308,18 +306,15 @@ static void test_en_passant(void) {
     Position *p = dbase_create_position_from_epd(
         "rnbqkbnr/1pp1pppp/p7/3pP3/8/8/PPPP1PPP/RNBQKBNR w KQkq d6");
 
-    int expected_w_before[] = {115084, 135305, 135500, 135502, 155656, 156111,
-                               159745, 160198, 176396, 176397, 184581};
-    int expected_w_after[] = {
-        81708,  115084, 135305, 135500, 135502, 155656,
-        156111, 159745, 160198, 176396, 176397, 184581,
-    };
-    int expected_b_before[] = {40599,  114763, 115095, 135305, 135307,
-                               135502, 155656, 156119, 159745, 160198,
-                               176395, 176397, 176412, 184581};
-    int expected_b_after[] = {40599,  114763, 115095, 135305, 135307,
-                              135502, 155656, 156119, 159745, 160198,
-                              176395, 176397, 184581};
+    int expected_w_before[] = {32053, 39326, 39347, 39348, 45143, 45241,
+                               46592, 46696, 51052, 51053, 53960};
+    int expected_b_before[] = {10710, 32034, 32055, 39326, 39327, 39348, 45143,
+                               45242, 46592, 46696, 51051, 51053, 51058, 53960};
+
+    int expected_w_after[] = {23221, 32053, 39326, 39347, 39348, 45143,
+                              45241, 46592, 46696, 51052, 51053, 53960};
+    int expected_b_after[] = {10710, 32034, 32055, 39326, 39327, 39348, 45143,
+                              45242, 46592, 46696, 51051, 51053, 53960};
 
     nn_init_accumulator(p);
     nn_validate_weights(p);
@@ -389,7 +384,7 @@ static void test_attack_update_rook(void) {
     Position *p =
         dbase_create_position_from_epd("4k3/8/8/8/8/8/K7/1R4r1 w - -");
 
-    int expected_b[] = {73657};
+    int expected_b[] = {21260};
     int16_t acc_w[ACCUMULATOR_SIZE], acc_b[ACCUMULATOR_SIZE];
 
     nn_init_accumulator(p);
@@ -458,8 +453,8 @@ static void test_attack_update_queen(void) {
     Position *p =
         dbase_create_position_from_epd("6k1/8/3b4/2n1r3/3Q4/8/8/1K6 w - -");
 
-    int expected_b_before[] = {84253, 88340, 92443, 140573, 148763, 161501};
-    int expected_b_after[] = {87892, 91995, 148763};
+    int expected_b_before[] = {24130, 25582, 27040, 40935, 43846, 46977};
+    int expected_b_after[] = {25416, 26878, 43846};
 
     nn_init_accumulator(p);
     nn_validate_weights(p);
@@ -508,8 +503,8 @@ static void test_attack_update_queen(void) {
 static void test_attack_update_king_mirror(void) {
     Position *p = dbase_create_position_from_epd("3k4/8/8/n7/R7/8/4K3/8 w - -");
 
-    int expected_b_d8[] = {63512};
-    int expected_b_e8[] = {63967};
+    int expected_b_d8[] = {17923};
+    int expected_b_e8[] = {18021};
 
     nn_init_accumulator(p);
     nn_validate_weights(p);

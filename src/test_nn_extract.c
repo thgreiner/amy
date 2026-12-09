@@ -219,16 +219,17 @@ static void test_pawn_attacks_bishop(void) {
      *
      * Attack features: the black bishop c5 attacks the white pawn
      * b4, so the feature is stored in the white row in the white
-     * frame (king e1, mirror 7): (Bishop, Pawn) plane 9 in the
-     * opponent-attacks-own block, c5 34^7 = 37, b4 25^7 = 30:
-     * 4096*9 + 64*37 + 30.  The black row is empty: a pawn's attack
+     * frame (king e1, mirror 7): the (Bishop, Pawn) plane 7 of the
+     * opponent-attacks-own block (offset 0); c5 34^7 = 37, b4 25^7
+     * = 30 become attack-pair index 338 within the plane, giving
+     * 1456*7 + 338 = 10530.  The black row is empty: a pawn's attack
      * victim range is knight/rook only, so P b4 "attacking" the
      * bishop is not a feature.
      */
     assert(row_count(afw, NN_MAX_ATTACK_FEATURES) == 1);
     assert(row_count(afb, NN_MAX_ATTACK_FEATURES) == 0);
 
-    assert(afw[0] == 9 * 4096 + 64 * 37 + 30);
+    assert(afw[0] == 1456 * 7 + 338);
 
     free(data);
 }
@@ -259,13 +260,15 @@ static void test_knight_attacks_pawn(void) {
     /*
      * The white knight f3 attacks the pawn g5; the feature is stored
      * in the black row in the black frame (king e8, mirror 0x3f):
-     * (Knight, Pawn) plane 4, f3 21^0x3f = 42, g5 38^0x3f = 25:
-     * 4096*4 + 64*42 + 25 = 19097.  The white row is empty: the
+     * the (Knight, Pawn) plane 2 of the opponent-attacks-own block
+     * (offset 0); f3 21^0x3f = 42, g5 38^0x3f = 25 become
+     * attack-pair index 230 within the plane, giving 1456*2 +
+     * 230 = 3142.  The white row is empty: the
      * black pawn g5 attacks the empty squares f4 and h4.
      */
     assert(row_count(afw, NN_MAX_ATTACK_FEATURES) == 0);
     assert(row_count(afb, NN_MAX_ATTACK_FEATURES) == 1);
-    assert(afb[0] == 4096 * 4 + 64 * 42 + 25);
+    assert(afb[0] == 1456 * 2 + 230);
 
     free(data);
 }

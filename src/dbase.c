@@ -1843,7 +1843,7 @@ int dbase_legal_moves(Position *p, heap_t heap) {
 }
 
 static void print_attack_map(Position *p, bool turn, bool attacks) {
-    const int32_t defenders_index = 24 * 4096;
+    const int32_t defenders_index = AM_OFFSET_DEFENDER * AM_PLANE_SIZE;
 
     IntSetSorted *map = &p->attack_map[turn];
     bool printed = false;

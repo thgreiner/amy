@@ -35,6 +35,7 @@
 
 #include <string.h>
 
+#include "attack_map.h"
 #include "bookup.h"
 #include "bpd.h"
 #include "hashtable.h"
@@ -207,6 +208,7 @@ int main(int argc, char *argv[]) {
 
     init_all();
     ht_init();
+    am_init_indexes();
 
     /*
      * Process rc file first, then command line options. This way command

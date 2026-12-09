@@ -69,9 +69,8 @@ static void test_attack_map_initial_position(void) {
     Position *p;
     IntSetSorted w;
     IntSetSorted b;
-    int32_t expected[] = {114763, 115084, 135305, 135307, 135500,
-                          135502, 155656, 156111, 159745, 160198,
-                          176395, 176396, 176397, 184581};
+    int32_t expected[] = {32034, 32053, 39326, 39327, 39347, 39348, 45143,
+                          45241, 46592, 46696, 51051, 51052, 51053, 53960};
 
     p = dbase_create_position_from_epd(
         "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -");
@@ -97,7 +96,7 @@ static void test_attack_map_rook_both_sides(void) {
     Position *p;
     IntSetSorted w;
     IntSetSorted b;
-    int32_t expected_b[] = {73657};
+    int32_t expected_b[] = {21260};
 
     p = dbase_create_position_from_epd("4k3/8/8/8/8/8/K7/1R4r1 w - -");
     intset_sorted_init(&w);
@@ -126,8 +125,8 @@ static void test_attack_map_pawn_and_knight(void) {
     Position *p;
     IntSetSorted w;
     IntSetSorted b;
-    int32_t expected_w[] = {39065};
-    int32_t expected_b[] = {2463, 32172};
+    int32_t expected_w[] = {10492};
+    int32_t expected_b[] = {121, 7585};
 
     p = dbase_create_position_from_epd("7k/8/8/n1b5/1P6/3r4/1N6/K7 w - -");
     intset_sorted_init(&w);
@@ -155,8 +154,7 @@ static void test_attack_map_queen_attacks(void) {
     Position *p;
     IntSetSorted w;
     IntSetSorted b;
-    // int32_t expected_w[] = {83682, 87787, 91876};
-    int32_t expected_b[] = {84253, 88340, 92443, 140573, 148763, 161501};
+    int32_t expected_b[] = {24130, 25582, 27040, 40935, 43846, 46977};
 
     p = dbase_create_position_from_epd("6k1/8/3b4/2n1r3/3Q4/8/8/1K6 w - -");
     intset_sorted_init(&w);
@@ -186,8 +184,7 @@ static void test_attack_map_queen_line_filter(void) {
     Position *p;
     IntSetSorted w;
     IntSetSorted b;
-    // int32_t expected_w[] = {84253, 88340, 92443, 140573, 148763, 161501};
-    int32_t expected_b[] = {88347, 92436, 149204};
+    int32_t expected_b[] = {25584, 27038, 43912};
 
     p = dbase_create_position_from_epd("4k3/8/3r4/4b3/K2Q4/8/8/8 w - -");
     intset_sorted_init(&w);
@@ -220,7 +217,7 @@ static void test_attack_map_pawn_attacks_bishop_first_rank(void) {
     Position *p;
     IntSetSorted w;
     IntSetSorted b;
-    int32_t expected_b[] = {40757};
+    int32_t expected_b[] = {10730};
 
     p = dbase_create_position_from_epd("4k3/8/8/8/8/8/2p5/3B2K1 b - -");
     intset_sorted_init(&w);
@@ -250,7 +247,7 @@ static void test_attack_map_pawn_attacks_bishop_last_rank(void) {
     Position *p;
     IntSetSorted w;
     IntSetSorted b;
-    int32_t expected_w[] = {40690};
+    int32_t expected_w[] = {10722};
 
     p = dbase_create_position_from_epd("3b3k/2P5/8/8/8/8/8/K7 b - -");
     intset_sorted_init(&w);
