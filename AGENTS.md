@@ -23,7 +23,7 @@ autoreconf -f -i   # only needed after touching configure.ac / Makefile.am
 make
 
 # Optimized build
-export CFLAGS='-O2 -march=native'
+export CFLAGS='-O3 -march=native'
 export CXXFLAGS=$CFLAGS
 ./configure
 make

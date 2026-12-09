@@ -1,9 +1,8 @@
 # Installation
 
-## Introduction
-
-Amy is released in source code only. The binary releases are available
-from the [github release page](https://github.com/thgreiner/amy/releases).
+Amy is distributed as source code and must be built on every platform.
+Release tarballs are available from the
+[GitHub releases page](https://github.com/thgreiner/amy/releases).
 
 Amy uses the autoconf utility to configure operating system dependent
 details. The standard procedure to build Amy is to issue the commands
@@ -16,8 +15,6 @@ platform, compile and install it in `/usr/local`.
 
 # Configuration
 
-## Introduction
-
 Several runtime options of Amy can be configured by a resource file. Amy
 looks for the resource file in the current directory. The resource file
 is named `.amyrc` (typically used on Unix/Linux platforms) or `Amy.ini`
@@ -25,26 +22,28 @@ is named `.amyrc` (typically used on Unix/Linux platforms) or `Amy.ini`
 
 A typical resource file might look like this:
 
-    #
-    # Sample .amyrc
-    #
-    # Use 20 MB of hashtables:
-    ht=20m
-    #
-    # Look for tablebases on /space/TB
-    tbpath=/space/TB
-    #
-    # Use 2 processors for parallel search
-    cpu=2
-    #
-    # Enable game autosaving to allow booklearning
-    autosave=true
-    #
-    # Log root position evaluations (see table below)
-    evallog=true
-    #
-    # Play less randomly (default)
-    fuzz=false
+```ini
+#
+# Sample .amyrc
+#
+# Use 20 MB of hashtables:
+ht=20m
+#
+# Look for tablebases on /space/TB
+tbpath=/space/TB
+#
+# Use 2 processors for parallel search
+cpu=2
+#
+# Enable game autosaving to allow booklearning
+autosave=true
+#
+# Log root position evaluations (see table below)
+evallog=true
+#
+# Add randomness to book move selection and evaluation (default: false)
+fuzz=false
+```
 
 | Option | Description |
 |----|----|
@@ -77,24 +76,26 @@ The training pipeline (Python/MLX) lives in `training-mlx/` — see
 `training-mlx/README.md` for setup, usage, and the bit-exact
 verification against the C engine.
 
-# Using the command line interface
+# Interactive commands
 
 ## Introduction
 
 Several features of Amy (e.g. opening book creation, running test
-suites) are accessible only via the command line interface.
+suites) are accessible only via the interactive command interface.
 
 ## Creating an opening book
 
 Opening books are created or updated using the `bookup` command. It
-expects the filename of an PGN file containing one or more games in the
+expects the filename of a PGN file containing one or more games in the
 PGN format. While parsing the PGN file Amy will output a dot for every
-hundred games read as a progress indicator.
+hundred games read as a progress indicator:
 
-    White(1): bookup ClassicGames.pgn
-       Parsing PGN file PGN/ClassicGames.pgn. '.'= 100 Games
-    ......................................................................(7000)
-    ...........................................................(12936)
+```console
+White(1): bookup ClassicGames.pgn
+   Parsing PGN file PGN/ClassicGames.pgn. '.'= 100 Games
+......................................................................(7000)
+...........................................................(12936)
+```
 
 The opening book created is stored in a file name `Book.db`.
 
@@ -103,11 +104,13 @@ The opening book created is stored in a file name `Book.db`.
 An opening book created from a PGN file will contain many lines which
 will never be played by Amy since they occur only once in the book. You
 can remove these lines by flattening the book. This process removes all
-entries which occur less frequently than some threshold.
+entries which occur less frequently than some threshold:
 
-    White(1): flatten 5
-    Flattening book with threshold 5
-    Read 183189 entries, wrote 5272 entries
+```console
+White(1): flatten 5
+Flattening book with threshold 5
+Read 183189 entries, wrote 5272 entries
+```
 
 The `flatten` command produces a file `Book2.db`. This file can be used
 instead of the standard opening book `Book.db`.
@@ -118,14 +121,16 @@ You can run a test suite in EPD format with the `test` command.
 Typically you will first set a time limit using the `level` as in the
 following example:
 
-    White(1): level fixed/1
-    White(1): test EPD/wacnew.epd 
-    …
-    solved 295 out of 300  (BT2630 = 2615, LCT2 = 10750, BS2830 = 2814)
-    -----------------------------------------------
+```console
+White(1): level fixed/1
+White(1): test EPD/wacnew.epd
+…
+solved 295 out of 300  (BT2630 = 2615, LCT2 = 10750, BS2830 = 2814)
+-----------------------------------------------
+```
 
-The output reproduced above is from a real test run on a Intel(R)
-Core(TM) i7-1165G7 @ 2.80GHz laptop. Out of the 300 test positions
+The output reproduced above is from a real test run on an Intel
+Core i7-1165G7 @ 2.80GHz laptop. Out of the 300 test positions
 included in the "Win At Chess" test suite Amy solved 295 at 1 second per
 test.
 
@@ -139,7 +144,9 @@ Amy can play a game against itself using the `self` command. It
 optionally takes the number of games to play, as in the following
 example which plays two games:
 
-    White(1): self 2
+```console
+White(1): self 2
+```
 
 Finished selfplay games are appended to `selfplay.pgn`.
 
@@ -149,7 +156,9 @@ The `bpd-test` command writes a set of test positions in the binary
 position (BPD) format, the same format used for `evaluation_log.bin`,
 to a file:
 
-    White(1): bpd-test bpd_test.bin
+```console
+White(1): bpd-test bpd_test.bin
+```
 
 ## Analyzing BPD files
 
@@ -158,7 +167,9 @@ The `bpd_analyze` tool is part of the source distribution (built in
 (such as `evaluation_log.bin`) and reports statistics about the logged
 positions and evaluations:
 
-    ./bpd_analyze evaluation_log.bin
+```console
+./bpd_analyze evaluation_log.bin
+```
 
 ## Running the engine unit tests
 
@@ -170,7 +181,9 @@ playing strength.
 
 Run all suites with the `--test` command line option:
 
-    Amy --test
+```console
+Amy --test
+```
 
 Amy executes the suites, prints `All tests passed.` on success, and
 exits.
