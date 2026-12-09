@@ -41,7 +41,7 @@
 /*
  * Network architecture constants and per-record output capacities,
  * exported for the Python feature-extraction wrapper so that both
- * sides can never drift apart (see PLAN-attack-map-features.md, T2).
+ * sides can never drift apart.
  */
 typedef struct {
     int32_t n_features;          /* N_FEATURES */

@@ -40,8 +40,7 @@
  * engine can never drift apart.
  *
  * bpd_record_valid() is the arbiter for BPD record validation; the
- * Python side mirrors it in a cross-test (PLAN-attack-map-features.md,
- * T2).
+ * Python side mirrors it in a cross-test.
  */
 
 #include "nn_extract.h"

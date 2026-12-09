@@ -27,7 +27,7 @@ nn_crosscheck_SOURCES += linenoise.c
 endif
 
 # ctypes feature-extraction library for the Python training pipeline
-# (see nn_extract.c; PLAN-attack-map-features.md, T2).  Links the
+# (see nn_extract.c).  Links the
 # already-compiled core objects (without the test code) into a shared
 # library that the Python side loads with ctypes.  Hand-rolled instead
 # of libtool so the same objects can feed both the Amy binary and the
