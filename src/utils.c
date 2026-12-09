@@ -48,6 +48,7 @@
 #include <time.h>
 
 #include "amy.h"
+#include "inline.h"
 #include "search.h"
 #include "utils.h"
 #ifdef HAVE_LINENOISE
@@ -187,6 +188,19 @@ char *utils_format_score(int score, char *buffer, size_t len) {
         snprintf(buffer, len, "-%d.%03d", (-score) / 1000, (-score) % 1000);
     }
     return buffer;
+}
+
+int utils_score_to_xboard(int score) {
+    int s;
+
+    if (score > CMLIMIT) {
+        return 100000 + (INF - score) / 2 + 1;
+    } else if (score < -CMLIMIT) {
+        return -(100000 + (score + INF) / 2);
+    }
+
+    s = score / 10;
+    return clamp(s, -9999, 9999);
 }
 
 /**

@@ -103,6 +103,7 @@ void state_machine_run(void) {
         case STATE_CALCULATING:
             ComputerSide = CurrentPosition->turn;
             search_root(CurrentPosition);
+            cmd_flush_pong();
             if (EasyMode || ForceMode) {
                 State = STATE_WAITING;
             } else if (!SelfPlayMode) {
@@ -125,6 +126,7 @@ void state_machine_run(void) {
             default:
                 break;
             }
+            cmd_flush_pong();
             break;
         case STATE_ANALYZING:
             search_analysis(CurrentPosition);

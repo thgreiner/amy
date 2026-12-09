@@ -56,5 +56,6 @@ extern char AutoSaveFileName[64];
 Command *cmd_parse_input(char *);
 void cmd_execute(Command *);
 void cmd_newgame(char *);
+void cmd_flush_pong(void);
 
 #endif

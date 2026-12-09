@@ -1646,10 +1646,9 @@ static void *search_iterate_int(void *x) {
                              BestLine);
 
                     if (PrintOK) {
-                        searchio_output(
-                            sd->depth, CurTime - StartTime,
-                            (p->turn) ? -sd->best_score : sd->best_score,
-                            BestLine, sd->nodes_cnt + sd->qnodes_cnt);
+                        searchio_output(sd->depth, CurTime - StartTime,
+                                        sd->best_score, BestLine,
+                                        sd->nodes_cnt + sd->qnodes_cnt);
 
                         any_pv_printed = true;
                     }
@@ -1675,8 +1674,7 @@ static void *search_iterate_int(void *x) {
             (PrintOK ||
              (sd->depth > search_mate_depth(sd->best_score) &&
               (sd->best_score < -CMLIMIT || sd->best_score > CMLIMIT)))) {
-            searchio_output(sd->depth, CurTime - StartTime,
-                            (p->turn) ? -sd->best_score : sd->best_score,
+            searchio_output(sd->depth, CurTime - StartTime, sd->best_score,
                             BestLine, sd->nodes_cnt + sd->qnodes_cnt);
 
             any_pv_printed = true;
@@ -1771,8 +1769,7 @@ final:
     if (sd->master) {
         if (pv_valid && !any_pv_printed) {
             // Make sure there is a PV printed
-            searchio_output(sd->depth, CurTime - StartTime,
-                            (p->turn) ? -sd->best_score : sd->best_score,
+            searchio_output(sd->depth, CurTime - StartTime, sd->best_score,
                             BestLine, sd->nodes_cnt + sd->qnodes_cnt);
         }
 

@@ -60,13 +60,13 @@ static void cmd_bpd_test(char *);
 static void cmd_test(char *);
 static void cmd_set_time(char *);
 static void cmd_set_xboard(char *);
+static void cmd_protover(char *);
 static void cmd_go(char *);
 static void cmd_force(char *);
 static void cmd_fuzz(char *);
 static void cmd_no_fuzz(char *);
 static void cmd_name(char *);
 static void cmd_move_now(char *);
-static void cmd_edit(char *);
 static void cmd_undo(char *);
 static void cmd_book(char *);
 static void cmd_post(char *);
@@ -86,6 +86,7 @@ static void cmd_save(char *);
 static void cmd_prefs(char *);
 static void cmd_flatten(char *);
 static void cmd_xboard_time(char *);
+static void cmd_ping(char *);
 static void cmd_analyze(char *);
 static void cmd_stop_analyze(char *);
 static void cmd_selfplay(char *);
@@ -112,7 +113,8 @@ static CommandEntry Commands[] = {
     {"eco", &eco_parse_pgn, false, false, "create ECO database", NULL},
     {"easy", &cmd_easy, true, false, "switch off permanent brain", NULL},
     {"epd", &cmd_set_epd, false, false, "set position in EPD", NULL},
-    {"edit", &cmd_edit, false, false, "edit position (xboard!)", NULL},
+    {"setboard", &cmd_set_epd, true, true, "set position from FEN (xboard)",
+     NULL},
     {"exit", &cmd_stop_analyze, true, true, "exit analyze mode (xboard)", NULL},
     {"flatten", &cmd_flatten, true, false, "flatten book", NULL},
     {"force", &cmd_force, true, false, "switch force mode (xboard)", NULL},
@@ -128,8 +130,10 @@ static CommandEntry Commands[] = {
     {"nofuzz", &cmd_no_fuzz, true, false, "play less randomly", NULL},
     {"nopost", &cmd_nopost, true, false, "switch off post mode (xboard)", NULL},
     {"perft", &cmd_perft, false, false, "Run the perft benchmark", NULL},
+    {"ping", &cmd_ping, true, false, "answer with pong (xboard)", NULL},
     {"post", &cmd_post, true, false, "switch on post mode (xboard)", NULL},
     {"prefs", &cmd_prefs, false, false, "read opening book preferences", NULL},
+    {"protover", &cmd_protover, true, false, "protocol version (xboard)", NULL},
     {"quit", &cmd_quit, true, false, "quit Amy", NULL},
     {"s", &cmd_show_score, true, false, "display static evaluation", NULL},
     {"save", &cmd_save, false, false, "save game to PGN file", NULL},
@@ -369,22 +373,65 @@ static void cmd_set_time(char *arg) {
     time_ctl_set(args, XBoardMode);
 }
 
+static void announce_features(void) {
+    char buffer[128];
+
+    print(0, "feature myname=\"Amy " VERSION " (%s)\"\n",
+          nn_net_name(buffer, sizeof(buffer)));
+    print(0, "feature san=1\n");
+    print(0, "feature name=1\n");
+    print(0, "feature ping=1\n");
+    print(0, "feature setboard=1\n");
+    print(0, "feature sigint=0 sigterm=0\n");
+    print(0, "feature done=1\n");
+}
+
 static void cmd_set_xboard(char *args) {
     (void)args;
     XBoardMode = true;
     Verbosity = 1;
 
-    char buffer[128];
-
     print(0, "\n");
-    print(0, "feature myname=\"Amy " VERSION " (%s)\"\n",
-          nn_net_name(buffer, sizeof(buffer)));
-    print(0, "feature san=1\n");
-    print(0, "feature name=1\n");
-    print(0, "feature done=1\n");
 
     /* Set up signal handler fuer Ctrl+C */
     signal(SIGINT, SIG_IGN);
+}
+
+static void cmd_protover(char *args) {
+    int version;
+
+    if (args)
+        version = atoi(args);
+    else
+        version = 1;
+
+    if (version < 1 || version > 2) {
+        print(0, "Error (unsupported protocol version): protover %s\n", args);
+        return;
+    }
+
+    announce_features();
+}
+
+static int PendingPong = -1;
+
+static void cmd_ping(char *args) {
+    if (args == NULL)
+        return;
+
+    if (State == STATE_CALCULATING || State == STATE_PONDERING) {
+        /* pong must follow the move, not precede it */
+        PendingPong = atoi(args);
+    } else {
+        print(0, "pong %d\n", atoi(args));
+    }
+}
+
+void cmd_flush_pong(void) {
+    if (PendingPong != -1) {
+        print(0, "pong %d\n", PendingPong);
+        PendingPong = -1;
+    }
 }
 
 static void cmd_go(char *args) {
@@ -418,79 +465,6 @@ void cmd_newgame(char *args) {
 static void cmd_move_now(char *args) {
     (void)args;
     AbortSearch = true;
-}
-
-void cmd_edit(char *args) {
-    (void)args;
-    bool editing = true;
-    int i;
-    int side = White;
-    char buffer[16];
-    Position *p = CurrentPosition;
-
-    for (i = 0; i < 64; i++)
-        p->piece[i] = Neutral;
-    p->mask[White][0] = p->mask[Black][0] = 0;
-
-    while (editing) {
-        int sq;
-
-        if (!utils_read_line(buffer, 256))
-            break;
-
-        sq = (buffer[1] - 'a') + 8 * (buffer[2] - '1');
-
-        switch (buffer[0]) {
-        case '.':
-            editing = false;
-            break;
-        case 'c':
-            side = OPP(side);
-            break;
-        case 'P':
-            p->piece[sq] = PIECEID(Pawn, side);
-            bitboard_set_bit(p->mask[side][0], sq);
-            break;
-        case 'N':
-            p->piece[sq] = PIECEID(Knight, side);
-            bitboard_set_bit(p->mask[side][0], sq);
-            break;
-        case 'B':
-            p->piece[sq] = PIECEID(Bishop, side);
-            bitboard_set_bit(p->mask[side][0], sq);
-            break;
-        case 'R':
-            p->piece[sq] = PIECEID(Rook, side);
-            bitboard_set_bit(p->mask[side][0], sq);
-            break;
-        case 'Q':
-            p->piece[sq] = PIECEID(Queen, side);
-            bitboard_set_bit(p->mask[side][0], sq);
-            break;
-        case 'K':
-            p->piece[sq] = PIECEID(King, side);
-            bitboard_set_bit(p->mask[side][0], sq);
-            break;
-        }
-    }
-
-    p->castle = p->enPassant = 0;
-
-    dbase_recalc_attacks(p);
-    if (p->piece[e1] == King) {
-        if (p->piece[h1] == Rook)
-            p->castle |= CastleMask[White][0];
-        if (p->piece[a1] == Rook)
-            p->castle |= CastleMask[White][1];
-    }
-    if (p->piece[e8] == -King) {
-        if (p->piece[h8] == -Rook)
-            p->castle |= CastleMask[Black][0];
-        if (p->piece[a8] == -Rook)
-            p->castle |= CastleMask[Black][1];
-    }
-    dbase_recalc_attacks(p);
-    dbase_show_position(p);
 }
 
 static void cmd_undo(char *args) {

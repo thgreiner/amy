@@ -32,6 +32,7 @@
 #include <assert.h>
 #include <string.h>
 
+#include "search.h"
 #include "test_utils.h"
 #include "tests.h"
 #include "utils.h"
@@ -88,6 +89,21 @@ static void test_strip_single_char(void) {
     assert(!strcmp(result, "x"));
 }
 
+static void test_xboard_score_normal(void) {
+    assert(utils_score_to_xboard(0) == 0);
+    assert(utils_score_to_xboard(1234) == 123);
+    assert(utils_score_to_xboard(-2500) == -250);
+    assert(utils_score_to_xboard(CMLIMIT - 1) == 9999);
+    assert(utils_score_to_xboard(-CMLIMIT + 1) == -9999);
+}
+
+static void test_xboard_score_mate(void) {
+    assert(utils_score_to_xboard(INF - 1) == 100001);
+    assert(utils_score_to_xboard(INF - 5) == 100003);
+    assert(utils_score_to_xboard(-INF + 2) == -100001);
+    assert(utils_score_to_xboard(-INF) == -100000);
+}
+
 void test_all_utils(void) {
     RUN_TEST(test_strip_null);
     RUN_TEST(test_strip_empty);
@@ -98,4 +114,6 @@ void test_all_utils(void) {
     RUN_TEST(test_strip_mixed_whitespace);
     RUN_TEST(test_strip_preserves_internal_whitespace);
     RUN_TEST(test_strip_single_char);
+    RUN_TEST(test_xboard_score_normal);
+    RUN_TEST(test_xboard_score_mate);
 }

@@ -33,6 +33,7 @@
  * search_io.c - output search results
  */
 
+#include "search.h"
 #include "state_machine.h"
 #include "utils.h"
 #include <stddef.h>
@@ -85,13 +86,7 @@ void searchio_output(int depth, unsigned long time, int score, const char *line,
 
     if (PostMode) {
         char *short_line = strdup(line);
-        int s = score / 10;
-
-        if (s >= 9999) {
-            s = 9999;
-        } else if (s <= -9999) {
-            s = -9999;
-        }
+        int s = utils_score_to_xboard(score);
 
         if (short_line) {
             if (strlen(short_line) > 80) {

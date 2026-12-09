@@ -47,6 +47,7 @@ int utils_read_line_prompt(char *buffer, int cnt, const char *prompt);
 void utils_enable_history(void);
 char *utils_format_time(unsigned long, char *, size_t);
 char *utils_format_score(int, char *, size_t);
+int utils_score_to_xboard(int);
 char *utils_format_count(unsigned long, char *, size_t);
 unsigned long utils_get_time(void);
 void utils_get_tmp_file_name(char *, size_t);
