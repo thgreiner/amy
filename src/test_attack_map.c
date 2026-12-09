@@ -126,7 +126,7 @@ static void test_attack_map_pawn_and_knight(void) {
     IntSetSorted w;
     IntSetSorted b;
     int32_t expected_w[] = {10492};
-    int32_t expected_b[] = {121, 7585};
+    int32_t expected_b[] = {107, 7585};
 
     p = dbase_create_position_from_epd("7k/8/8/n1b5/1P6/3r4/1N6/K7 w - -");
     intset_sorted_init(&w);

@@ -293,8 +293,6 @@ void am_init_indexes(void) {
         am_add_attacker_defender_index(Queen, def, plane_index++);
     }
 
-    print(1, "Created indexes for %d planes.\n", plane_index);
-
     for (int pc = Pawn; pc <= Queen; pc++) {
         for (int from_to = 0; from_to < 4096; from_to++) {
             am_attack_index[pc - 1][from_to] = UINT16_MAX;
@@ -305,7 +303,7 @@ void am_init_indexes(void) {
     }
 
     uint16_t count = 0;
-    for (int from = 0; from < 64; from++) {
+    for (int from = a2; from <= h7; from++) {
 
         BitBoard targets = PawnEPM[White][from] | PawnEPM[Black][from];
 
@@ -316,8 +314,6 @@ void am_init_indexes(void) {
             am_add_attack_index(Pawn, from * 64 + to, count++);
         }
     }
-
-    print(1, "Created indexes for Pawns: %d\n", count);
 
     count = 0;
     for (int from = 0; from < 64; from++) {
@@ -330,7 +326,6 @@ void am_init_indexes(void) {
             am_add_attack_index(Knight, from * 64 + to, count++);
         }
     }
-    print(1, "Created indexes for Knights: %d\n", count);
 
     count = 0;
     for (int from = 0; from < 64; from++) {
@@ -344,8 +339,6 @@ void am_init_indexes(void) {
         }
     }
 
-    print(1, "Created indexes for Bishops: %d\n", count);
-
     count = 0;
     for (int from = 0; from < 64; from++) {
         BitBoard targets = RookEPM[from];
@@ -357,7 +350,6 @@ void am_init_indexes(void) {
             am_add_attack_index(Rook, from * 64 + to, count++);
         }
     }
-    print(1, "Created indexes for Rooks: %d\n", count);
 
     count = 0;
     for (int from = 0; from < 64; from++) {
@@ -370,6 +362,4 @@ void am_init_indexes(void) {
             am_add_attack_index(Queen, from * 64 + to, count++);
         }
     }
-
-    print(1, "Created indexes for Queens: %d\n", count);
 }

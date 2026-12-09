@@ -81,9 +81,9 @@ N_PAWN_FEATURES = N_PAWN_IDS * (N_PAWN_IDS - 1) // 2  # 4560
 # in attack_map.c: pawn attacks knight/rook only; knight and queen all
 # five defenders; bishop and rook P..R (see am_init_indexes in
 # attack_map.c).  Each plane holds AM_PLANE_SIZE = 1456 attack-pair
-# indices, the queen's maximum, with piece-specific counts (pawn 196,
-# knight 336, bishop 560, rook 896); the numbering is pinned by
-# test_nn_extract.c in the engine.
+# indices, the queen's maximum, with piece-specific counts (pawn 168
+# over ranks 2..7 only, knight 336, bishop 560, rook 896); the
+# numbering is pinned by test_nn_extract.c in the engine.
 ATTACK_PLANE_SIZE = 1456
 N_ATTACK_FEATURES = 2 * 20 * ATTACK_PLANE_SIZE  # 58240
 ACCUMULATOR_SIZE = 256

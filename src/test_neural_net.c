@@ -3,15 +3,11 @@
 #include "hashtable.h"
 #include "inline.h"
 #include "neural_net.h"
+#include "tests.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-#define RUN_TEST(test_name)                                                    \
-    printf("  %s\n", #test_name);                                              \
-    fflush(stdout);                                                            \
-    test_name();
 
 /*
  * The tests run on randomized in-memory weights (nn_randomize_weights
@@ -206,12 +202,12 @@ static void test_castle(void) {
     Position *p = dbase_create_position_from_epd(
         "r1bqkb1r/pppp1ppp/2n2n2/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R w KQkq -");
 
-    int expected_w_before[] = {3143,  29139, 32053, 32108, 32109, 39347, 39348,
+    int expected_w_before[] = {3143,  29125, 32053, 32108, 32109, 39347, 39348,
                                45143, 45241, 46696, 51052, 51053, 52510, 53960};
-    int expected_b[] = {3143,  11914, 29139, 29151, 29158, 32108, 32109,
+    int expected_b[] = {3143,  11914, 29125, 29137, 29144, 32108, 32109,
                         32133, 32134, 37954, 39326, 39347, 39348, 45143,
                         45241, 48049, 48151, 51052, 51053, 52510, 53960};
-    int expected_w_after[] = {3143,  29139, 32053, 32108, 32109, 39347,
+    int expected_w_after[] = {3143,  29125, 32053, 32108, 32109, 39347,
                               39348, 44024, 45171, 45241, 46696, 51052,
                               51053, 52510, 53960, 55414};
 
