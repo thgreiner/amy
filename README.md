@@ -157,6 +157,9 @@ autosave=true
 # Log root position evaluations to evaluation_log.bin
 # (also done unconditionally during selfplay)
 evallog=true
+#
+# Play more randomly (default: false)
+fuzz=false
 ```
 
 Since people using Windows have reported that they have to resort to DOS-style
@@ -166,19 +169,9 @@ line endings (CRLF) for creating a .amyrc file, Amy also looks for Amy.ini.
 NNUE evaluation
 ===============
 
-The trained network is loaded at startup. The compressed format is
-preferred, so the following paths are tried in order:
-
-1. `nets/amy.net.z` in the working directory — dev workflow, and an
-   override for installed binaries;
-2. the installed `amy.net.z` in `$(pkgdatadir)` (e.g.
-   `/usr/local/share/amy/amy.net.z` after `make install`);
-3. `nets/amy.net` in the working directory (uncompressed);
-4. the installed `amy.net` in `$(pkgdatadir)`.
-
-If no net is found, Amy prints "No net found." and keeps running, but
-with zeroed weights the evaluation is a constant (bias only) that does
-not depend on the position.
+The trained network file (`amy.net` or its compressed form
+`amy.net.z`) is loaded at startup; see the handbook for the search
+paths and what happens when no net is found.
 
 The training pipeline (Python/MLX) lives in `training-mlx/` — see
 `training-mlx/README.md` and `training-mlx/AGENTS.md` for setup, usage,

@@ -55,6 +55,28 @@ A typical resource file might look like this:
 | ht | Determines the size of the hashtable. Use the suffixes `k` to specify the size in kilobytes or `m` to specify the size in megabytes. |
 | tbpath | Specifies the path where the endgame tablebases are located. |
 
+# Neural network weights
+
+Since version 0.9.8 Amy evaluates positions with a quantized neural
+network (NNUE). The trained network is loaded at startup. The
+compressed format is preferred, so the following paths are tried in
+order:
+
+1. `nets/amy.net.z` in the working directory — dev workflow, and an
+   override for installed binaries;
+2. `nets/amy.net` in the working directory (uncompressed);
+3. the installed `amy.net.z` in `$(pkgdatadir)` (e.g.
+   `/usr/local/share/amy/amy.net.z` after `make install`);
+4. the installed `amy.net` in `$(pkgdatadir)`.
+
+If no net is found, Amy prints "No net found." and keeps running, but
+with zeroed weights the evaluation is a constant (bias only) that does
+not depend on the position.
+
+The training pipeline (Python/MLX) lives in `training-mlx/` — see
+`training-mlx/README.md` for setup, usage, and the bit-exact
+verification against the C engine.
+
 # Using the command line interface
 
 ## Introduction
@@ -97,7 +119,7 @@ Typically you will first set a time limit using the `level` as in the
 following example:
 
     White(1): level fixed/1
-    White(1): test EPD/WAC.epd 
+    White(1): test EPD/wacnew.epd 
     …
     solved 295 out of 300  (BT2630 = 2615, LCT2 = 10750, BS2830 = 2814)
     -----------------------------------------------
@@ -129,6 +151,15 @@ to a file:
 
     White(1): bpd-test bpd_test.bin
 
+## Analyzing BPD files
+
+The `bpd_analyze` tool is part of the source distribution (built in
+`src/` but not installed). It reads a BPD file
+(such as `evaluation_log.bin`) and reports statistics about the logged
+positions and evaluations:
+
+    ./bpd_analyze evaluation_log.bin
+
 ## Running the engine unit tests
 
 Amy ships with an internal unit test suite covering the engine's
@@ -147,8 +178,9 @@ exits.
 # Using a graphical user interface
 
 Amy supports the `xboard` chess engine interface which is used by
-`xboard` and `winboard`. This includes the `feature` (since 0.8.3) to
-inform `xboard` about the features Amy supports.
+`xboard` and `winboard`. Amy answers the xboard `protover` command
+with a feature handshake, and supports the `setboard`, `ping` and
+`feature` commands.
 
 To use Amy with `xboard` use the `-fcp` like this: `xboard -fcp Amy`.
 This example assumes that your `PATH` variable contains the path to the
