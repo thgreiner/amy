@@ -30,6 +30,7 @@
 */
 
 #include "bpd.h"
+#include "inline.h"
 #include "neural_net.h"
 #include "tree.h"
 #include <stdint.h>
@@ -68,10 +69,10 @@ static size_t walk_tree(tree_node_t *node, size_t *buckets,
 
     int non_pawn = count_non_pawn((BinaryPosition *)node->key_data);
 
-    int phase = non_pawn / 2;
+    int phase = MIN(non_pawn / 2, NN_PHASE_COUNT - 1);
     phase_buckets[phase] += 1;
 
-    if (phase < 7 && (non_pawn % 2 == 1)) {
+    if (phase < NN_PHASE_COUNT - 1 && (non_pawn % 2 == 1)) {
         phase_buckets[phase + 1] += 1;
     }
 
@@ -107,13 +108,19 @@ static void create_histogram(tree_node_t *database, size_t max_count) {
 
     free(buckets);
 
+    size_t total_nodes_buckets = 0;
+
+    for (int phase = 0; phase < NN_PHASE_COUNT; phase++) {
+        total_nodes_buckets += phase_buckets[phase];
+    }
+
     printf("\n");
     printf("Positions per phase:\n");
     printf("  #     Count   relative\n");
 
     for (int phase = 0; phase < NN_PHASE_COUNT; phase++) {
-        double percentage =
-            (100.0 * (double)phase_buckets[phase]) / (double)total_nodes;
+        double percentage = (100.0 * (double)phase_buckets[phase]) /
+                            (double)total_nodes_buckets;
         printf("%3d: %8lu    %5.2f %%\n", phase, phase_buckets[phase],
                percentage);
     }
