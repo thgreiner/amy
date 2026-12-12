@@ -47,10 +47,9 @@ this going.
 Building a parallel version
 ===========================
 
-Amy uses ABDADA as a parallel search algorithm; see `search.c` for
-reference. To enable ABDADA pass `--enable-mt` to configure.
-
-Note that you need POSIX threads (pthreads) on your system to use the parallel search.
+Amy can use multiple CPU cores. To compile a parallel version, invoke `configure`
+with the `--enable-mt` option. Note that you need POSIX threads (pthreads) on 
+your system to use the parallel search.
 
 Invoking Amy
 ============

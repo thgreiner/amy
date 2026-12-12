@@ -47,8 +47,6 @@
 #include "utils.h"
 
 #define HT_AGE (0x3f)
-#define HT_NCPU ((0x3f) << 6)
-#define HT_NCPU_INCREMENT (1 << 6)
 #define HT_THREAT (1 << 12)
 #define HT_EXACT (1 << 13)
 #define HT_LBOUND (1 << 14)
@@ -178,30 +176,6 @@ static inline void ht_put_entry(hash_t key, HTEntry entry) {
 }
 
 /**
- * Increment the processor counter of the entry matching 'key', working on
- * a fresh copy read under the write lock so no concurrent update is
- * clobbered. If the slot was meanwhile replaced by another position we
- * leave it alone.
- */
-#if MP
-static void ht_increment_cpus(hash_t key) {
-#if HAVE_LIBPTHREAD
-    atomic_int *mutex = TranspositionMutex + ((key >> 32) & MUTEX_MASK);
-    acquire_write_lock(mutex);
-#endif /* HAVE_LIBPTHREAD */
-
-    HTEntry *h = &TranspositionTable[(key >> 32) & HT_Mask];
-
-    if (h->ht_Key == key)
-        h->ht_Flags += HT_NCPU_INCREMENT;
-
-#if HAVE_LIBPTHREAD
-    release_write_lock(mutex);
-#endif /* HAVE_LIBPTHREAD */
-}
-#endif /* MP */
-
-/**
  *
  */
 static inline bool ht_put_entry_best_effort(const hash_t key, HTEntry entry,
@@ -258,7 +232,7 @@ static inline bool ht_put_entry_best_effort(const hash_t key, HTEntry entry,
 
 #if MP
 LookupResult ht_probe(const hash_t key, int *score, int depth, move_t *bestm,
-                      bool *threat, int ply, int exclusiveP, HTEntry *localHT)
+                      bool *threat, int ply, HTEntry *localHT)
 #else
 LookupResult ht_probe(const hash_t key, int *score, int depth, move_t *bestm,
                       bool *threat, int ply)
@@ -287,16 +261,7 @@ LookupResult ht_probe(const hash_t key, int *score, int depth, move_t *bestm,
         *bestm = h.ht_Move;
         *threat = (h.ht_Flags & HT_THREAT);
 
-#if MP
-        if ((int)h.ht_Depth == depth && exclusiveP &&
-            (h.ht_Flags & HT_NCPU) > 0) {
-
-            result = OnEvaluation;
-
-        } else
-#endif
-
-            if ((int)h.ht_Depth >= depth) {
+        if ((int)h.ht_Depth >= depth) {
             *score = h.ht_Score;
 
             /*
@@ -316,30 +281,10 @@ LookupResult ht_probe(const hash_t key, int *score, int depth, move_t *bestm,
             } else if (h.ht_Flags & HT_UBOUND) {
                 result = UpperBound;
             }
-
-#if MP
-            if ((int)h.ht_Depth == depth) {
-
-                /*
-                 * increment processor count
-                 */
-
-                ht_increment_cpus(effective_key);
-            }
-#endif /* MP */
-
         } else {
             result = Useful;
         }
     }
-#if MP
-    else {
-        h.ht_Depth = (short)depth;
-        h.ht_Flags = HT_NCPU_INCREMENT;
-        h.ht_Key = key;
-        ht_put_entry_best_effort(key, h, depth);
-    }
-#endif /* MP */
 
     return result;
 }
@@ -403,27 +348,12 @@ void ht_store(hash_t key, int best, int alpha, int beta, int bestm, int depth,
         reduced -= ply;
     }
 
-#if MP
-    if (entry.ht_Key == key && depth == entry.ht_Depth) {
-        if ((entry.ht_Flags & HT_NCPU) > 0) {
-            entry.ht_Flags = (entry.ht_Flags & HT_NCPU) - HT_NCPU_INCREMENT;
-        }
-    } else {
-        entry.ht_Key = key;
-        entry.ht_Flags = 0;
-    }
-#else
     entry.ht_Key = key;
-#endif /* MP */
 
     entry.ht_Move = bestm;
     entry.ht_Depth = (short)depth;
     entry.ht_Score = reduced;
-#if MP
-    entry.ht_Flags |= (short)HTGeneration;
-#else
     entry.ht_Flags = (short)HTGeneration;
-#endif /* MP */
     if (best <= alpha)
         entry.ht_Flags |= HT_UBOUND;
     else if (best >= beta)

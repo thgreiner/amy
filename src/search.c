@@ -76,8 +76,6 @@
 #define REVERSE "\x1B[7m"
 #define NORMAL "\x1B[0m"
 
-#define DEFERRED_DEPTH_OFFSET 32768
-
 // Define this to get insights on fail-high nodes that take very long
 #undef FORENSICS
 
@@ -178,11 +176,7 @@ OPTIONAL_ATOMIC unsigned long HTry, HHit, STry, SHit;
 /* prototypes for search routines */
 
 static int search_quies(SearchData *, int, int, int);
-#if MP
-static int search_negascout(SearchData *, int, int, int, int, int);
-#else
 static int search_negascout(SearchData *, int, int, int, int);
-#endif
 
 /*
  * Threshold for bpd logging: log only "quiet" positions, i.e. those
@@ -690,18 +684,9 @@ static void search_print_moves_leading_to_position(SearchData *sd) {
  *
  * It recursively calls itself until depth is exhausted.
  * Than `search_quies` is called.
- *
- * This is modified to perform an 'ABDADA' search if MP is defined.
- * See Jean-Christophe Weill, "The ABDADA Distributed Minimax-Search Algorithm"
- * ICCA Journal, Volume 19, No. 1, pp. 3-16
  */
 static int search_negascout(SearchData *sd, const int alpha, const int beta,
-                            const int depth, int node_type
-#if MP
-                            ,
-                            int exclusiveP
-#endif /* MP  */
-) {
+                            const int depth, int node_type) {
     Position *p = sd->position;
     SearchStatus *st;
     int best = -INF;
@@ -762,7 +747,7 @@ static int search_negascout(SearchData *sd, const int alpha, const int beta,
     HTry++;
 #if MP
     switch (ht_probe(p->hkey, &tmp, depth, &(st->st_hashmove), &threat, sd->ply,
-                     exclusiveP, sd->localHashTable))
+                     sd->localHashTable))
 #else
     switch (
         ht_probe(p->hkey, &tmp, depth, &(st->st_hashmove), &threat, sd->ply))
@@ -789,11 +774,6 @@ static int search_negascout(SearchData *sd, const int alpha, const int beta,
     case Useless:
         threat = !incheck && mates_threat(p, OPP(p->turn));
         break;
-#if MP
-    case OnEvaluation:
-        best = -ON_EVALUATION;
-        goto EXIT;
-#endif
     default:
         break;
     }
@@ -853,12 +833,7 @@ static int search_negascout(SearchData *sd, const int alpha, const int beta,
         if (next_depth < 0) {
             nms = -search_quies(sd, -beta, -beta + 1, 0);
         } else {
-#if MP
-            nms =
-                -search_negascout(sd, -beta, -beta + 1, next_depth, AllNode, 0);
-#else
             nms = -search_negascout(sd, -beta, -beta + 1, next_depth, AllNode);
-#endif
         }
         dbase_undo_null(p);
 
@@ -873,13 +848,8 @@ static int search_negascout(SearchData *sd, const int alpha, const int beta,
                 if (next_depth < 0) {
                     nms = search_quies(sd, beta - 1, beta, 0);
                 } else {
-#if MP
-                    nms = search_negascout(sd, beta - 1, beta, next_depth,
-                                           CutNodeNoNull, 0);
-#else
                     nms = search_negascout(sd, beta - 1, beta, next_depth,
                                            CutNodeNoNull);
-#endif
                 }
 
                 if (nms >= beta) {
@@ -930,11 +900,7 @@ static int search_negascout(SearchData *sd, const int alpha, const int beta,
     if (depth > 3 * OnePly && ((alpha + 1) != beta) &&
         st->st_hashmove != M_NULL && /* !incheck && */
         !dbase_legal_move(p, st->st_hashmove)) {
-#if MP
-        search_negascout(sd, alpha, beta, depth / 2, PVNode, 0);
-#else
         search_negascout(sd, alpha, beta, depth / 2, PVNode);
-#endif
         st->st_hashmove = sd->pv_save[sd->ply + 1];
     }
 
@@ -1068,111 +1034,20 @@ static int search_negascout(SearchData *sd, const int alpha, const int beta,
         if (next_depth < 0) {
             tmp = -search_quies(sd, -beta, -talpha, 0);
         } else if (bestm != M_NONE && !was_futile) {
-#if MP
-            tmp = -search_negascout(sd, -talpha - 1, -talpha, next_depth,
-                                    next_type, bestm != M_NONE);
-            if (tmp != ON_EVALUATION && tmp > talpha && tmp < beta) {
-                tmp = -search_negascout(sd, -beta, -tmp, next_depth,
-                                        node_type == PVNode ? PVNode : AllNode,
-                                        bestm != M_NONE);
-            }
-#else
             tmp = -search_negascout(sd, -talpha - 1, -talpha, next_depth,
                                     next_type);
             if (tmp > talpha && tmp < beta) {
                 tmp = -search_negascout(sd, -beta, -tmp, next_depth,
                                         node_type == PVNode ? PVNode : AllNode);
             }
-#endif /* MP */
         } else {
-#if MP
-            tmp = -search_negascout(sd, -beta, -talpha, next_depth, next_type,
-                                    bestm != M_NONE);
-#else
             tmp = -search_negascout(sd, -beta, -talpha, next_depth, next_type);
-#endif /* MP */
         }
 
         dbase_undo_move(p, move);
 
         if (AbortSearch)
             goto EXIT;
-
-#if MP
-        if (tmp == ON_EVALUATION) {
-            /*
-             * This child is ON_EVALUATION. Remember move and
-             * depth.
-             */
-            heap_append(sd->deferred_heap, move);
-            heap_append(sd->deferred_heap, next_depth + DEFERRED_DEPTH_OFFSET);
-        } else {
-#endif /* MP */
-
-            /*
-             * beta cutoff, enter move in Killer/Countermove table
-             */
-
-            if (tmp >= beta) {
-                if (!(move & M_TACTICAL)) {
-                    next_put_killer(sd, move);
-                    sd->counter_tab[p->turn][lmove & 4095] = move;
-                }
-                search_store_result(sd, tmp, alpha, beta, move, depth, threat);
-                bestm = move;
-                best = tmp;
-                goto EXIT;
-            }
-
-            /*
-             * Improvement on best move to date
-             */
-
-            if (tmp > best) {
-                best = tmp;
-                bestm = move;
-                was_futile = false;
-
-                if (best > talpha) {
-                    talpha = best;
-                }
-            }
-
-            next_type = CutNode;
-#if MP
-        }
-#endif /* MP */
-    }
-
-#if MP
-
-    /*
-     * Now search all moves which were ON_EVALUATION in pass one.
-     */
-    for (unsigned int deferred_index =
-             sd->deferred_heap->current_section->start;
-         deferred_index < sd->deferred_heap->current_section->end;
-         deferred_index += 2) {
-
-        move = sd->deferred_heap->data[deferred_index];
-        int next_depth =
-            sd->deferred_heap->data[deferred_index + 1] - DEFERRED_DEPTH_OFFSET;
-
-        dbase_do_move(p, move);
-
-        tmp = -search_negascout(sd, -talpha - 1, -talpha, next_depth, next_type,
-                                0);
-
-        if (tmp == ON_EVALUATION) {
-            printf("Oops...\n");
-        }
-
-        if (tmp > talpha && tmp < beta) {
-            tmp = -search_negascout(sd, -beta, -talpha, next_depth,
-                                    node_type == PVNode ? PVNode : AllNode, 0);
-        }
-
-        dbase_undo_move(p, move);
 
         /*
          * beta cutoff, enter move in Killer/Countermove table
@@ -1205,7 +1080,6 @@ static int search_negascout(SearchData *sd, const int alpha, const int beta,
 
         next_type = CutNode;
     }
-#endif /* MP */
 
     /*
      * If we get here, no legal move was found.
@@ -1293,7 +1167,7 @@ static void search_analysis_loop(Position *p, int depth) {
     int score;
 
 #if MP
-    if (ht_probe(p->hkey, &score, 0, &move, &dummy, 0, 0, NULL) == Useless)
+    if (ht_probe(p->hkey, &score, 0, &move, &dummy, 0, NULL) == Useless)
         return;
 #else
     if (ht_probe(p->hkey, &score, 0, &move, &dummy, 0) == Useless)
@@ -1473,13 +1347,8 @@ static void *search_iterate_int(void *x) {
                 next_depth += ExtendInCheck;
 
             if (next_depth >= 0) {
-#if MP
-                tmp = -search_negascout(sd, -beta, -alpha, next_depth,
-                                        is_pv ? PVNode : CutNode, 0);
-#else
                 tmp = -search_negascout(sd, -beta, -alpha, next_depth,
                                         is_pv ? PVNode : CutNode);
-#endif
             } else {
                 tmp = -search_quies(sd, -beta, -alpha, 0);
             }
@@ -1512,13 +1381,8 @@ static void *search_iterate_int(void *x) {
 
                 dbase_do_move(p, move);
                 if (next_depth >= 0) {
-#if MP
-                    tmp = -search_negascout(sd, -beta, -alpha, next_depth,
-                                            PVNode, 0);
-#else
                     tmp = -search_negascout(sd, -beta, -alpha, next_depth,
                                             PVNode);
-#endif
                 } else {
                     tmp = -search_quies(sd, -beta, -alpha, 0);
                 }
@@ -1532,13 +1396,8 @@ static void *search_iterate_int(void *x) {
 
                     dbase_do_move(p, move);
                     if (next_depth >= 0) {
-#if MP
-                        tmp = -search_negascout(sd, -beta, -alpha, next_depth,
-                                                PVNode, 0);
-#else
                         tmp = -search_negascout(sd, -beta, -alpha, next_depth,
                                                 PVNode);
-#endif
                     } else {
                         tmp = -search_quies(sd, -beta, -alpha, 0);
                     }
@@ -1589,13 +1448,8 @@ static void *search_iterate_int(void *x) {
 
                 dbase_do_move(p, move);
                 if (next_depth >= 0) {
-#if MP
-                    tmp = -search_negascout(sd, -beta, -alpha, next_depth,
-                                            PVNode, 0);
-#else
                     tmp = -search_negascout(sd, -beta, -alpha, next_depth,
                                             PVNode);
-#endif
                 } else {
                     tmp = -search_quies(sd, -beta, -alpha, 0);
                 }
@@ -1609,13 +1463,8 @@ static void *search_iterate_int(void *x) {
 
                     dbase_do_move(p, move);
                     if (next_depth >= 0) {
-#if MP
-                        tmp = -search_negascout(sd, -beta, -alpha, next_depth,
-                                                PVNode, 0);
-#else
                         tmp = -search_negascout(sd, -beta, -alpha, next_depth,
                                                 PVNode);
-#endif
                     } else {
                         tmp = -search_quies(sd, -beta, -alpha, 0);
                     }

@@ -78,7 +78,6 @@ typedef struct {
     KillerEntry *killerTable;
 #if MP
     HTEntry *localHashTable;
-    heap_t deferred_heap;
 #endif
 
     heap_t moves_heap;

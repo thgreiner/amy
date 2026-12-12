@@ -50,8 +50,7 @@ typedef enum {
     LowerBound,
     UpperBound,
     Useful,
-    Useless,
-    OnEvaluation
+    Useless
 } LookupResult;
 
 typedef struct {
@@ -79,8 +78,7 @@ void ht_clear(void);
 void ht_age(void);
 void ht_allocate(void);
 #if MP
-LookupResult ht_probe(hash_t, int *, int, move_t *, bool *, int, int,
-                      HTEntry *);
+LookupResult ht_probe(hash_t, int *, int, move_t *, bool *, int, HTEntry *);
 void ht_store(hash_t, int, int, int, int, int, int, int, HTEntry *);
 #else
 LookupResult ht_probe(hash_t, int *, int, move_t *, bool *, int);

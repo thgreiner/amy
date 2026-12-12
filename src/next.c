@@ -81,7 +81,6 @@ SearchData *next_create_data(Position *p) {
 
 #if MP
     sd->localHashTable = safe_calloc(L_HT_Size, sizeof(HTEntry));
-    sd->deferred_heap = heap_allocate();
 #endif
 
     sd->ply = 0;
@@ -98,7 +97,6 @@ void next_free_data(SearchData *sd) {
 
 #if MP
     free(sd->localHashTable);
-    heap_free(sd->deferred_heap);
 #endif
 
     free(sd);
@@ -117,9 +115,6 @@ void next_enter_node(SearchData *sd) {
 
     heap_push_section(sd->moves_heap);
     heap_push_section(sd->non_tactical_moves_heap);
-#if MP
-    heap_push_section(sd->deferred_heap);
-#endif
 }
 
 void next_leave_node(SearchData *sd) {
@@ -128,9 +123,6 @@ void next_leave_node(SearchData *sd) {
     sd->current--;
     sd->killer--;
     sd->ply--;
-#if MP
-    heap_pop_section(sd->deferred_heap);
-#endif
 }
 
 static inline void grow_data_heap(SearchData *sd) {

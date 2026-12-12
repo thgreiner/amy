@@ -38,10 +38,8 @@
 
 #define INF 200000 /* max. score */
 #define CMLIMIT                                                                \
-    100000 /* scores above this (or below -CMLIMIT)                            \
-            * indicate checkmate */
-#define ON_EVALUATION (INF + 1)
-
+    100000               /* scores above this (or below -CMLIMIT)              \
+                          * indicate checkmate */
 #define MAX_TREE_SIZE 64 /* maximum depth we will search to */
 
 typedef enum {
