@@ -82,7 +82,7 @@ directory; see `doc/Handbook.md`.
   - **Opening book & ECO**: `bookup.c`, `eco.c`, `dbase.c` (AVL-tree database; BerkeleyDB was
     removed in 0.9.4). Runtime files: `Book.db`, `Eco.db`.
   - **Learning**: `learn.c`.
-  - **BPD (position/eval logging)**: `bpd.c`, `bpd_analyze.c` (BPD file analyzer).
+  - **BPD (position/eval logging)**: `bpd.c`, `bpd_stats.c` (BPD file statistics).
   - **Tablebases**: `mytb.cpp`, `tbindex.cpp`, `tbdecode.c`; tablebase files in `TB/`
     (`TB/download.sh` fetches them).
 - `PGN/`: sample/tourney PGNs used to build the book (`bookup`/`eco` commands).

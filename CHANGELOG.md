@@ -17,7 +17,7 @@
 * Training pipeline support: log root position evaluations to
   `evaluation_log.bin` (new `evallog` rc option, binary BPD format,
   now including the game result), new `bpd-test` command and
-  `bpd_analyze` tool for the same format, `nn_crosscheck` tool and
+  `bpd_stats` tool for the same format, `nn_crosscheck` tool and
   `nn_extract` library to verify and reproduce feature generation
   against the Python reference, Python training code imported from
   `amy-training-nnue` into `training-mlx/`
@@ -154,4 +154,3 @@
 * New time allocation strategy
 * Changes to book handling
 * Several minor changes to the evaluation function
-

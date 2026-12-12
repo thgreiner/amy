@@ -160,15 +160,15 @@ to a file:
 White(1): bpd-test bpd_test.bin
 ```
 
-## Analyzing BPD files
+## BPD files statistics
 
-The `bpd_analyze` tool is part of the source distribution (built in
+The `bpd_stats` tool is part of the source distribution (built in
 `src/` but not installed). It reads a BPD file
 (such as `evaluation_log.bin`) and reports statistics about the logged
 positions and evaluations:
 
 ```console
-./bpd_analyze evaluation_log.bin
+./bpd_stats evaluation_log.bin
 ```
 
 ## Running the engine unit tests
