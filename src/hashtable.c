@@ -47,8 +47,6 @@
 #include "utils.h"
 
 #define HT_AGE (0x3f)
-#define HT_NCPU ((0x3f) << 6)
-#define HT_NCPU_INCREMENT (1 << 6)
 #define HT_THREAT (1 << 12)
 #define HT_EXACT (1 << 13)
 #define HT_LBOUND (1 << 14)
@@ -62,18 +60,15 @@ hash_t HashKeysCastle[16];
 hash_t STMKey;
 
 static int HT_Bits = 17;
-static int PT_Bits = 15;
 static int ST_Bits = 15;
 
 static unsigned int HT_Size, HT_Mask;
-static unsigned int PT_Size, PT_Mask;
 static unsigned int ST_Size, ST_Mask;
 
 int L_HT_Bits = 16, L_HT_Size, L_HT_Mask;
 
-static struct HTEntry *TranspositionTable = NULL;
-static struct PTEntry *PawnTable = NULL;
-static struct STEntry *ScoreTable = NULL;
+static HTEntry *TranspositionTable = NULL;
+static STEntry *ScoreTable = NULL;
 static int HTGeneration = 0;
 
 static OPTIONAL_ATOMIC unsigned int HTStoreFailed = 0, HTStoreTried = 0;
@@ -84,7 +79,6 @@ static OPTIONAL_ATOMIC unsigned int HTStoreFailed = 0, HTStoreTried = 0;
 #define MUTEX_COUNT (1 << MUTEX_BITS)
 #define MUTEX_MASK (MUTEX_COUNT - 1)
 static atomic_int TranspositionMutex[MUTEX_COUNT];
-static atomic_int PawnMutex[MUTEX_COUNT];
 static atomic_int ScoreMutex[MUTEX_COUNT];
 
 /**
@@ -150,13 +144,13 @@ static void release_write_lock(atomic_int *data) {
 /**
  * Gets an entry from the global transposition table.
  */
-static inline struct HTEntry ht_get_entry(hash_t key) {
+static inline HTEntry ht_get_entry(hash_t key) {
 #if MP && HAVE_LIBPTHREAD
     atomic_int *mutex = TranspositionMutex + ((key >> 32) & MUTEX_MASK);
     acquire_read_lock(mutex);
 #endif /* MP && HAVE_LIBPTHREAD */
 
-    struct HTEntry entry = TranspositionTable[(key >> 32) & HT_Mask];
+    HTEntry entry = TranspositionTable[(key >> 32) & HT_Mask];
 
 #if MP && HAVE_LIBPTHREAD
     release_read_lock(mutex);
@@ -168,7 +162,7 @@ static inline struct HTEntry ht_get_entry(hash_t key) {
 /**
  * Puts an entry to the global transposition table.
  */
-static inline void ht_put_entry(hash_t key, struct HTEntry entry) {
+static inline void ht_put_entry(hash_t key, HTEntry entry) {
 #if MP && HAVE_LIBPTHREAD
     atomic_int *mutex = TranspositionMutex + ((key >> 32) & MUTEX_MASK);
     acquire_write_lock(mutex);
@@ -182,39 +176,15 @@ static inline void ht_put_entry(hash_t key, struct HTEntry entry) {
 }
 
 /**
- * Increment the processor counter of the entry matching 'key', working on
- * a fresh copy read under the write lock so no concurrent update is
- * clobbered. If the slot was meanwhile replaced by another position we
- * leave it alone.
- */
-#if MP
-static void ht_increment_cpus(hash_t key) {
-#if HAVE_LIBPTHREAD
-    atomic_int *mutex = TranspositionMutex + ((key >> 32) & MUTEX_MASK);
-    acquire_write_lock(mutex);
-#endif /* HAVE_LIBPTHREAD */
-
-    struct HTEntry *h = &TranspositionTable[(key >> 32) & HT_Mask];
-
-    if (h->ht_Key == key)
-        h->ht_Flags += HT_NCPU_INCREMENT;
-
-#if HAVE_LIBPTHREAD
-    release_write_lock(mutex);
-#endif /* HAVE_LIBPTHREAD */
-}
-#endif /* MP */
-
-/**
  *
  */
-static inline bool ht_put_entry_best_effort(const hash_t key,
-                                            struct HTEntry entry, int depth) {
+static inline bool ht_put_entry_best_effort(const hash_t key, HTEntry entry,
+                                            int depth) {
     const hash_t key1 = key;
     const hash_t key2 = key + 1;
 
-    struct HTEntry entry1 = ht_get_entry(key1);
-    struct HTEntry entry2 = ht_get_entry(key2);
+    HTEntry entry1 = ht_get_entry(key1);
+    HTEntry entry2 = ht_get_entry(key2);
 
     /* Overwrite any matching entry. */
     if (entry1.ht_Key == key) {
@@ -262,15 +232,14 @@ static inline bool ht_put_entry_best_effort(const hash_t key,
 
 #if MP
 LookupResult ht_probe(const hash_t key, int *score, int depth, move_t *bestm,
-                      bool *threat, int ply, int exclusiveP,
-                      struct HTEntry *localHT)
+                      bool *threat, int ply, HTEntry *localHT)
 #else
 LookupResult ht_probe(const hash_t key, int *score, int depth, move_t *bestm,
                       bool *threat, int ply)
 #endif
 {
     hash_t effective_key = key;
-    struct HTEntry h = ht_get_entry(effective_key);
+    HTEntry h = ht_get_entry(effective_key);
     bool found = h.ht_Key == key;
 
     if (!found) {
@@ -292,16 +261,7 @@ LookupResult ht_probe(const hash_t key, int *score, int depth, move_t *bestm,
         *bestm = h.ht_Move;
         *threat = (h.ht_Flags & HT_THREAT);
 
-#if MP
-        if ((int)h.ht_Depth == depth && exclusiveP &&
-            (h.ht_Flags & HT_NCPU) > 0) {
-
-            result = OnEvaluation;
-
-        } else
-#endif
-
-            if ((int)h.ht_Depth >= depth) {
+        if ((int)h.ht_Depth >= depth) {
             *score = h.ht_Score;
 
             /*
@@ -321,52 +281,12 @@ LookupResult ht_probe(const hash_t key, int *score, int depth, move_t *bestm,
             } else if (h.ht_Flags & HT_UBOUND) {
                 result = UpperBound;
             }
-
-#if MP
-            if ((int)h.ht_Depth == depth) {
-
-                /*
-                 * increment processor count
-                 */
-
-                ht_increment_cpus(effective_key);
-            }
-#endif /* MP */
-
         } else {
             result = Useful;
         }
     }
-#if MP
-    else {
-        h.ht_Depth = (short)depth;
-        h.ht_Flags = HT_NCPU_INCREMENT;
-        h.ht_Key = key;
-        ht_put_entry_best_effort(key, h, depth);
-    }
-#endif /* MP */
 
     return result;
-}
-
-LookupResult ht_probe_pawn(hash_t key, int *score, struct PawnFacts *pf) {
-#if MP && HAVE_LIBPTHREAD
-    acquire_read_lock(PawnMutex + ((key >> 32) & MUTEX_MASK));
-#endif /* MP && HAVE_LIBPTHREAD */
-
-    struct PTEntry h = PawnTable[(key >> 32) & PT_Mask];
-
-#if MP && HAVE_LIBPTHREAD
-    release_read_lock(PawnMutex + ((key >> 32) & MUTEX_MASK));
-#endif /* MP && HAVE_LIBPTHREAD */
-
-    if (h.pt_Key == key && h.pt_Score != PT_INVALID) {
-        *score = h.pt_Score;
-        *pf = h.pt_PawnFacts;
-        return Useful;
-    }
-
-    return Useless;
 }
 
 LookupResult ht_probe_score(hash_t key, int *score) {
@@ -374,7 +294,7 @@ LookupResult ht_probe_score(hash_t key, int *score) {
     acquire_read_lock(ScoreMutex + ((key >> 32) & MUTEX_MASK));
 #endif /* MP && HAVE_LIBPTHREAD */
 
-    struct STEntry h = ScoreTable[(key >> 32) & ST_Mask];
+    STEntry h = ScoreTable[(key >> 32) & ST_Mask];
 
 #if MP && HAVE_LIBPTHREAD
     release_read_lock(ScoreMutex + ((key >> 32) & MUTEX_MASK));
@@ -392,11 +312,11 @@ void ht_store(hash_t key, int best, int alpha, int beta, int bestm, int depth,
               int threat, int ply
 #if MP
               ,
-              struct HTEntry *localHT
+              HTEntry *localHT
 #endif
 ) {
     hash_t effective_key = key;
-    struct HTEntry entry = ht_get_entry(effective_key);
+    HTEntry entry = ht_get_entry(effective_key);
     bool found = entry.ht_Key == key;
 
     if (!found) {
@@ -428,27 +348,12 @@ void ht_store(hash_t key, int best, int alpha, int beta, int bestm, int depth,
         reduced -= ply;
     }
 
-#if MP
-    if (entry.ht_Key == key && depth == entry.ht_Depth) {
-        if ((entry.ht_Flags & HT_NCPU) > 0) {
-            entry.ht_Flags = (entry.ht_Flags & HT_NCPU) - HT_NCPU_INCREMENT;
-        }
-    } else {
-        entry.ht_Key = key;
-        entry.ht_Flags = 0;
-    }
-#else
     entry.ht_Key = key;
-#endif /* MP */
 
     entry.ht_Move = bestm;
     entry.ht_Depth = (short)depth;
     entry.ht_Score = reduced;
-#if MP
-    entry.ht_Flags |= (short)HTGeneration;
-#else
     entry.ht_Flags = (short)HTGeneration;
-#endif /* MP */
     if (best <= alpha)
         entry.ht_Flags |= HT_UBOUND;
     else if (best >= beta)
@@ -468,22 +373,8 @@ void ht_store(hash_t key, int best, int alpha, int beta, int bestm, int depth,
     }
 }
 
-void ht_store_pawn(hash_t key, int score, struct PawnFacts *pf) {
-    struct PTEntry h = {.pt_Key = key, .pt_Score = score, .pt_PawnFacts = *pf};
-
-#if MP && HAVE_LIBPTHREAD
-    acquire_write_lock(PawnMutex + ((key >> 32) & MUTEX_MASK));
-#endif /* MP && HAVE_LIBPTHREAD */
-
-    PawnTable[(key >> 32) & PT_Mask] = h;
-
-#if MP && HAVE_LIBPTHREAD
-    release_write_lock(PawnMutex + ((key >> 32) & MUTEX_MASK));
-#endif /* MP && HAVE_LIBPTHREAD */
-}
-
 void ht_store_score(hash_t key, int score) {
-    struct STEntry h = {.st_Key = key, .st_Score = score};
+    STEntry h = {.st_Key = key, .st_Score = score};
 
 #if MP && HAVE_LIBPTHREAD
     acquire_write_lock(ScoreMutex + ((key >> 32) & MUTEX_MASK));
@@ -496,20 +387,6 @@ void ht_store_score(hash_t key, int score) {
 #endif /* MP && HAVE_LIBPTHREAD */
 }
 
-/* Moved this to a seperate routine to make the PB-Move
- * selection work better..
- */
-
-void ht_clear(void) {
-    unsigned int i;
-    struct HTEntry *h = TranspositionTable;
-
-    for (i = 0; i < HT_Size; i++, h++) {
-        h->ht_Key = 0;
-        h->ht_Flags = 0;
-    }
-}
-
 void ht_age(void) {
     HTGeneration++;
     HTGeneration &= HT_AGE;
@@ -518,31 +395,10 @@ void ht_age(void) {
     HTStoreFailed = 0;
 }
 
-void ht_clear_pawn(void) {
-    unsigned int i;
-    struct PTEntry *ph;
-    struct STEntry *sh;
-
-    ph = PawnTable;
-    for (i = 0; i < PT_Size; i++, ph++) {
-        ph->pt_Score = PT_INVALID;
-    }
-
-    sh = ScoreTable;
-    for (i = 0; i < ST_Size; i++, sh++) {
-        sh->st_Score = PT_INVALID;
-    }
-}
-
 static void ht_free(void) {
     if (TranspositionTable) {
         free(TranspositionTable);
         TranspositionTable = NULL;
-    }
-
-    if (PawnTable) {
-        free(PawnTable);
-        PawnTable = NULL;
     }
 
     if (ScoreTable) {
@@ -566,32 +422,24 @@ void ht_allocate(void) {
     HT_Size = 1 << HT_Bits;
     HT_Mask = HT_Size - 1;
 
-    TranspositionTable = safe_calloc(HT_Size, sizeof(struct HTEntry));
+    TranspositionTable = safe_calloc(HT_Size, sizeof(HTEntry));
 
     /* Thread-local hash table - only calculate sizes and bits here...*/
     L_HT_Size = 1 << L_HT_Bits;
     L_HT_Mask = L_HT_Size - 1;
 
-    PT_Size = 1 << PT_Bits;
-    PT_Mask = PT_Size - 1;
-
-    PawnTable = safe_calloc(PT_Size, sizeof(struct PTEntry));
-
     ST_Size = 1 << ST_Bits;
     ST_Mask = ST_Size - 1;
 
-    ScoreTable = safe_calloc(ST_Size, sizeof(struct STEntry));
+    ScoreTable = safe_calloc(ST_Size, sizeof(STEntry));
 
-    print(0, "Hashtable sizes: %d k, %d k, %d k (%d, %d, %d bits)\n",
-          ((1 << HT_Bits) * sizeof(struct HTEntry)) / 1024,
-          ((1 << PT_Bits) * sizeof(struct PTEntry)) / 1024,
-          ((1 << ST_Bits) * sizeof(struct STEntry)) / 1024, HT_Bits, PT_Bits,
-          ST_Bits);
+    print(0, "Hashtable sizes: %d k, %d k (%d, %d bits)\n",
+          ((1 << HT_Bits) * sizeof(HTEntry)) / 1024,
+          ((1 << ST_Bits) * sizeof(STEntry)) / 1024, HT_Bits, ST_Bits);
 
 #if MP && HAVE_LIBPTHREAD
     for (int i = 0; i < MUTEX_COUNT; i++) {
         TranspositionMutex[i] = 0;
-        PawnMutex[i] = 0;
         ScoreMutex[i] = 0;
     }
 #endif
@@ -600,7 +448,7 @@ void ht_allocate(void) {
 void ht_show_statistics(void) {
     unsigned int i;
     unsigned int cnt = 0;
-    struct HTEntry *h = TranspositionTable;
+    HTEntry *h = TranspositionTable;
 
     for (i = 0; i < HT_Size; i++, h++) {
         if ((h->ht_Flags & HT_AGE) == HTGeneration)
@@ -618,7 +466,7 @@ void ht_show_statistics(void) {
           utils_percentage(HTStoreFailed, HTStoreTried));
 }
 
-void ht_guess_sizes(char *size) {
+void ht_guess_sizes(const char *size) {
     const int64_t min_size = 64LL * 1024LL;
     const int64_t max_size = 1024LL * 1024LL * 1024LL; /* 1 TB is plenty */
     int64_t total_size = min_size;
@@ -676,48 +524,40 @@ void ht_guess_sizes(char *size) {
     budget = total_size * 4 / 5;
 
     for (HT_Bits = 1; HT_Bits < 31; HT_Bits++) {
-        if ((1ULL << (HT_Bits + 1)) * (uint64_t)sizeof(struct HTEntry) >
+        if ((1ULL << (HT_Bits + 1)) * (uint64_t)sizeof(HTEntry) >
             (uint64_t)budget)
             break;
     }
 
-    total_size -= (1LL << HT_Bits) * sizeof(struct HTEntry);
-
-    budget = total_size * 3 / 4;
+    total_size -= (1LL << HT_Bits) * sizeof(HTEntry);
 
     for (ST_Bits = 1; ST_Bits < 31; ST_Bits++) {
-        if ((1ULL << (ST_Bits + 1)) * (uint64_t)sizeof(struct STEntry) >
-            (uint64_t)budget)
-            break;
-    }
-
-    total_size -= (1LL << ST_Bits) * sizeof(struct STEntry);
-
-    for (PT_Bits = 1; PT_Bits < 31; PT_Bits++) {
-        if ((1ULL << (PT_Bits + 1)) * (uint64_t)sizeof(struct PTEntry) >
+        if ((1ULL << (ST_Bits + 1)) * (uint64_t)sizeof(STEntry) >
             (uint64_t)total_size)
             break;
     }
 }
 
 void ht_init(void) {
-    random_init(0);
+    RandomContext ctx;
+
+    random_init_context(&ctx, 0);
 
     for (int i = 0; i < 2; i++) {
         for (int j = 0; j < 8; j++) {
             for (int k = 0; k < 64; k++) {
-                HashKeys[i][j][k] = random64();
+                HashKeys[i][j][k] = random64_context(&ctx);
             }
         }
     }
 
     for (int i = 0; i < 64; i++) {
-        HashKeysEP[i] = random64();
+        HashKeysEP[i] = random64_context(&ctx);
     }
 
     for (int i = 0; i < 16; i++) {
-        HashKeysCastle[i] = random64();
+        HashKeysCastle[i] = random64_context(&ctx);
     }
 
-    STMKey = random64();
+    STMKey = random64_context(&ctx);
 }

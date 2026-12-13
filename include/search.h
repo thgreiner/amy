@@ -38,10 +38,8 @@
 
 #define INF 200000 /* max. score */
 #define CMLIMIT                                                                \
-    100000 /* scores above this (or below -CMLIMIT)                            \
-            * indicate checkmate */
-#define ON_EVALUATION (INF + 1)
-
+    100000               /* scores above this (or below -CMLIMIT)              \
+                          * indicate checkmate */
 #define MAX_TREE_SIZE 64 /* maximum depth we will search to */
 
 typedef enum {
@@ -52,16 +50,6 @@ typedef enum {
 
 } pb_result_t;
 
-extern int ExtendInCheck;
-extern int ExtendDoubleCheck;
-extern int ExtendDiscoveredCheck;
-extern int ExtendSingularReply;
-extern int ExtendPassedPawn;
-extern int ExtendZugzwang;
-extern int ReduceNullMove;
-extern int ReduceNullMoveDeep;
-extern int16_t ExtendRecapture[];
-
 extern unsigned long FHTime;
 extern bool AbortSearch;
 
@@ -69,11 +57,10 @@ extern bool AbortSearch;
 extern int NumberOfCPUs;
 #endif
 
-int search_iterate(struct Position *, int *, move_t, int *);
-void search_root(struct Position *);
-void search_analysis(struct Position *);
-pb_result_t search_permanent_brain(struct Position *);
-int search_quiescence(struct Position *);
+int search_iterate(Position *);
+void search_root(Position *);
+void search_analysis(const Position *);
+pb_result_t search_permanent_brain(Position *);
 void search_set_max_depth(int);
 
 #if MP

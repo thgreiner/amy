@@ -34,6 +34,7 @@
  */
 
 #include "config.h"
+#include "neural_net.h"
 #include "safe_malloc.h"
 #include <stdarg.h>
 #include <stddef.h>
@@ -61,7 +62,7 @@ char OpponentName[OPP_NAME_LENGTH] = "Opponent";
 
 static void pgn_get_date_time(char *date_buf, char *time_buf) {
     time_t tnow;
-    struct tm *now;
+    const struct tm *now;
 
     time(&tnow);
     now = localtime(&tnow);
@@ -77,15 +78,22 @@ static void pgn_get_hostname(char *hostname_buf) {
 #endif
 }
 
-static char *pgn_get_white_name(void) {
-    return (ComputerSide == White) ? (AMY_NAME) : (OpponentName);
+static char *pgn_get_amy_name(char *buffer) {
+    char net_name_buffer[128];
+    snprintf(buffer, 256, "%s (%s)", AMY_NAME,
+             nn_net_name(net_name_buffer, sizeof(net_name_buffer)));
+    return buffer;
 }
 
-static char *pgn_get_black_name(void) {
-    return (ComputerSide == Black) ? (AMY_NAME) : (OpponentName);
+static char *pgn_get_white_name(char *buffer) {
+    return (ComputerSide == White) ? pgn_get_amy_name(buffer) : OpponentName;
 }
 
-static void pgn_save_moves(FILE *fout, struct Position *p) {
+static char *pgn_get_black_name(char *buffer) {
+    return (ComputerSide == Black) ? pgn_get_amy_name(buffer) : OpponentName;
+}
+
+static bool pgn_save_moves(FILE *fout, Position *p) {
     int ply = p->ply;
     move_t *history = safe_calloc(ply, sizeof(int));
 
@@ -96,6 +104,7 @@ static void pgn_save_moves(FILE *fout, struct Position *p) {
     }
 
     int width = 0;
+    bool line_break = false;
 
     for (int i = 0; i < ply; i++) {
         int move = history[i];
@@ -106,19 +115,20 @@ static void pgn_save_moves(FILE *fout, struct Position *p) {
         char san_buffer[16];
         char *san = dbase_san(p, move, san_buffer);
 
-        pgn_emit_line(fout, &width, "%s ", san);
+        line_break = pgn_emit_line(fout, &width, "%s ", san);
 
         dbase_do_move(p, move);
     }
 
     free(history);
+    return line_break;
 }
 
 /**
  * Save the current current game to `file_name`. If `append` is `true`,
  * append to the file rather than overwriting it.
  */
-void pgn_save_game(struct Position *p, char *file_name, bool append) {
+void pgn_save_game(Position *p, const char *file_name, bool append) {
     /* Do not save if no move made yet. */
     if (p->ply > 0) {
         FILE *fout = fopen(file_name, append ? "a" : "w");
@@ -129,6 +139,8 @@ void pgn_save_game(struct Position *p, char *file_name, bool append) {
             char date_buf[16];
             char time_buf[16];
             char hostname_buf[256];
+            char white_name_buf[256];
+            char black_name_buf[256];
 
             pgn_get_hostname(hostname_buf);
             pgn_get_date_time(date_buf, time_buf);
@@ -144,7 +156,7 @@ void pgn_save_game(struct Position *p, char *file_name, bool append) {
                 }
             }
 
-            struct PGNHeader header = {
+            PGNHeader header = {
                 .event = "Amy game",
                 .round = "?",
                 .is_setup = false,
@@ -159,14 +171,18 @@ void pgn_save_game(struct Position *p, char *file_name, bool append) {
                 header.eco = eco;
             }
 
-            header.white = pgn_get_white_name();
-            header.black = pgn_get_black_name();
+            header.white = pgn_get_white_name(white_name_buf);
+            header.black = pgn_get_black_name(black_name_buf);
 
             pgn_print_header(fout, &header);
 
-            pgn_save_moves(fout, p);
+            bool line_break = pgn_save_moves(fout, p);
 
-            fprintf(fout, "\n%s\n\n", gameend);
+            if (!line_break) {
+                fprintf(fout, "\n");
+            }
+
+            fprintf(fout, "%s\n\n", gameend);
             fclose(fout);
         }
     }
@@ -177,8 +193,10 @@ void pgn_save_game(struct Position *p, char *file_name, bool append) {
  * line width, and start a new line when it exceeds 72 characters.
  * The width is derived from the number of characters actually written,
  * so callers no longer need to compute it by hand.
+ *
+ * Returns 'true' when a line break has been written, false otherwise.
  */
-void pgn_emit_line(FILE *fout, int *width, const char *fmt, ...) {
+bool pgn_emit_line(FILE *fout, int *width, const char *fmt, ...) {
     va_list ap, copy;
 
     va_start(ap, fmt);
@@ -187,7 +205,7 @@ void pgn_emit_line(FILE *fout, int *width, const char *fmt, ...) {
     va_end(copy);
     if (needed <= 0) {
         va_end(ap);
-        return;
+        return false;
     }
 
     char *buf = safe_malloc(needed + 1);
@@ -202,12 +220,15 @@ void pgn_emit_line(FILE *fout, int *width, const char *fmt, ...) {
     if (*width > 72) {
         fputc('\n', fout);
         *width = 0;
+        return true;
     }
+
+    return false;
 }
 
 static inline char *pgn_str_or_empty(char *str) { return str ? str : ""; }
 
-void pgn_print_header(FILE *fout, struct PGNHeader *header) {
+void pgn_print_header(FILE *fout, PGNHeader *header) {
     fprintf(fout, "[Event \"%s\"]\n", pgn_str_or_empty(header->event));
     fprintf(fout, "[Site \"%s\"]\n", pgn_str_or_empty(header->site));
     fprintf(fout, "[Date \"%s\"]\n", pgn_str_or_empty(header->date));

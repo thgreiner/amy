@@ -1,0 +1,126 @@
+#include "intset.h"
+
+#include <string.h>
+
+/* Index of the first slot whose value is >= v (lower bound). */
+static size_t lower_bound(const IntSet *s, int32_t v) {
+    size_t lo = 0, hi = s->count;
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+        if (s->data[mid] < v)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    return lo;
+}
+
+intset_result_t intset_add(IntSet *s, int32_t value) {
+    size_t pos = lower_bound(s, value);
+    if (pos < s->count && s->data[pos] == value)
+        return INTSET_PRESENT;
+    if (s->count >= INTSET_MAX)
+        return INTSET_FULL;
+    /* Open a gap by shifting the tail right (0 bytes when pos == count). */
+    memmove(&s->data[pos + 1], &s->data[pos],
+            (s->count - pos) * sizeof(int32_t));
+    s->data[pos] = value;
+    s->count++;
+    return INTSET_ADDED;
+}
+
+bool intset_contains(const IntSet *s, int32_t value) {
+    size_t pos = lower_bound(s, value);
+    return pos < s->count && s->data[pos] == value;
+}
+
+bool intset_remove(IntSet *s, int32_t value) {
+    size_t pos = lower_bound(s, value);
+    if (pos >= s->count || s->data[pos] != value)
+        return false;
+    size_t tail = s->count - pos - 1;
+    if (tail)
+        memmove(&s->data[pos], &s->data[pos + 1], tail * sizeof(int32_t));
+    s->count--;
+    return true;
+}
+
+/* a - b, two-pointer merge. Result is sorted and <= a->count, so it can't
+ * overflow. */
+bool intset_diff(const IntSet *a, const IntSet *b, IntSet *dst) {
+    IntSet tmp;
+    tmp.count = 0;
+    size_t i = 0, j = 0;
+    while (i < a->count && j < b->count) {
+        if (a->data[i] < b->data[j])
+            tmp.data[tmp.count++] = a->data[i++];
+        else if (a->data[i] > b->data[j])
+            j++;
+        else {
+            i++;
+            j++;
+        } /* equal: excluded from diff */
+    }
+    while (i < a->count)
+        tmp.data[tmp.count++] = a->data[i++];
+    *dst = tmp;
+    return true;
+}
+
+/* a ∩ b, two-pointer merge. */
+bool intset_intersect(const IntSet *a, const IntSet *b, IntSet *dst) {
+    IntSet tmp;
+    tmp.count = 0;
+    size_t i = 0, j = 0;
+    while (i < a->count && j < b->count) {
+        if (a->data[i] < b->data[j])
+            i++;
+        else if (a->data[i] > b->data[j])
+            j++;
+        else {
+            tmp.data[tmp.count++] = a->data[i];
+            i++;
+            j++;
+        }
+    }
+    *dst = tmp;
+    return true;
+}
+
+/* a ∪ b, two-pointer merge (dedupes on equal). Can overflow -> may fail. */
+bool intset_union(const IntSet *a, const IntSet *b, IntSet *dst) {
+    IntSet tmp;
+    tmp.count = 0;
+    size_t i = 0, j = 0;
+    while (i < a->count && j < b->count) {
+        if (tmp.count >= INTSET_MAX) {
+            dst->count = 0;
+            return false;
+        }
+        if (a->data[i] < b->data[j])
+            tmp.data[tmp.count++] = a->data[i++];
+        else if (a->data[i] > b->data[j])
+            tmp.data[tmp.count++] = b->data[j++];
+        else {
+            tmp.data[tmp.count++] = a->data[i];
+            i++;
+            j++;
+        }
+    }
+    while (i < a->count) {
+        if (tmp.count >= INTSET_MAX) {
+            dst->count = 0;
+            return false;
+        }
+        tmp.data[tmp.count++] = a->data[i++];
+    }
+    while (j < b->count) {
+        if (tmp.count >= INTSET_MAX) {
+            dst->count = 0;
+            return false;
+        }
+        tmp.data[tmp.count++] = b->data[j++];
+    }
+    *dst = tmp;
+    return true;
+}

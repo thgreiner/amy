@@ -35,10 +35,10 @@
 
 #include "next.h"
 #include "dbase.h"
-#include "evaluation.h"
 #include "heap.h"
 #include "init.h"
 #include "inline.h"
+#include "neural_net.h"
 #include "safe_malloc.h"
 #include "search.h"
 #include "swap.h"
@@ -47,23 +47,40 @@
 #include "hashtable.h"
 #endif
 
-struct SearchData *next_create_data(struct Position *p) {
-    struct SearchData *sd = safe_calloc(1, sizeof(struct SearchData));
+// clang-format off
+const char *search_phase_names[] = {
+    "HashMove",
+    "GenerateCaptures",
+    "GainingCapture",
+    "Killer1",
+    "Killer2",
+    "CounterMv",
+    "Killer3",
+    "GenerateRest",
+    "LoosingCapture",
+    "HistoryMoves",
+    "Done",
+    "GenerateQChecks",
+    "QChecks"};
+// clang-format on
+
+SearchData *next_create_data(Position *p) {
+    SearchData *sd = safe_calloc(1, sizeof(SearchData));
 
     sd->position = p;
-    sd->statusTable = safe_calloc(MAX_TREE_SIZE, sizeof(struct SearchStatus));
+    sd->statusTable = safe_calloc(MAX_TREE_SIZE, sizeof(SearchStatus));
     sd->current = sd->statusTable;
-    sd->killerTable = safe_calloc(MAX_TREE_SIZE, sizeof(struct KillerEntry));
+    sd->killerTable = safe_calloc(MAX_TREE_SIZE, sizeof(KillerEntry));
     sd->killer = sd->killerTable;
 
-    sd->heap = heap_allocate();
+    sd->moves_heap = heap_allocate();
+    sd->non_tactical_moves_heap = heap_allocate();
 
     sd->data_heap = NULL;
     sd->data_heap_size = 0;
 
 #if MP
-    sd->localHashTable = safe_calloc(L_HT_Size, sizeof(struct HTEntry));
-    sd->deferred_heap = heap_allocate();
+    sd->localHashTable = safe_calloc(L_HT_Size, sizeof(HTEntry));
 #endif
 
     sd->ply = 0;
@@ -71,48 +88,46 @@ struct SearchData *next_create_data(struct Position *p) {
     return sd;
 }
 
-void next_free_data(struct SearchData *sd) {
+void next_free_data(SearchData *sd) {
     free(sd->statusTable);
     free(sd->killerTable);
     free(sd->data_heap);
-    heap_free(sd->heap);
+    heap_free(sd->moves_heap);
+    heap_free(sd->non_tactical_moves_heap);
 
 #if MP
     free(sd->localHashTable);
-    heap_free(sd->deferred_heap);
 #endif
 
     free(sd);
 }
 
-void next_enter_node(struct SearchData *sd) {
-    struct SearchStatus *st;
+void next_enter_node(SearchData *sd) {
+    SearchStatus *st;
 
     st = ++(sd->current);
 
     st->st_phase = HashMove;
+    st->st_generated = 0;
+
     sd->ply++;
     sd->killer++;
 
-    heap_push_section(sd->heap);
-#if MP
-    heap_push_section(sd->deferred_heap);
-#endif
+    heap_push_section(sd->moves_heap);
+    heap_push_section(sd->non_tactical_moves_heap);
 }
 
-void next_leave_node(struct SearchData *sd) {
-    heap_pop_section(sd->heap);
+void next_leave_node(SearchData *sd) {
+    heap_pop_section(sd->moves_heap);
+    heap_pop_section(sd->non_tactical_moves_heap);
     sd->current--;
     sd->killer--;
     sd->ply--;
-#if MP
-    heap_pop_section(sd->deferred_heap);
-#endif
 }
 
-static inline void grow_data_heap(struct SearchData *sd) {
-    if (sd->heap->current_section->end > sd->data_heap_size) {
-        sd->data_heap_size = sd->heap->current_section->end + 256;
+static inline void grow_data_heap(SearchData *sd) {
+    if (sd->moves_heap->current_section->end > sd->data_heap_size) {
+        sd->data_heap_size = sd->moves_heap->current_section->end + 256;
         sd->data_heap =
             realloc(sd->data_heap, sd->data_heap_size * sizeof(int32_t));
         if (sd->data_heap == NULL) {
@@ -122,10 +137,48 @@ static inline void grow_data_heap(struct SearchData *sd) {
     }
 }
 
-move_t next_move(struct SearchData *sd) {
-    heap_section_t section = sd->heap->current_section;
-    struct SearchStatus *st = sd->current;
-    struct Position *p = sd->position;
+static int next_get_history_value(SearchData *sd, int mask) {
+    Position *p = sd->position;
+
+    int value = sd->history_tab[p->turn][mask];
+
+    assert(sd->ply > 0);
+
+    if (sd->ply <= LOW_PLY_HISTORY_SIZE) {
+        value +=
+            sd->low_ply_history_tab[sd->ply - 1][mask] * 8 / (2 * sd->ply + 1);
+    }
+
+    return value;
+}
+
+static const int max_history_value = 32767;
+
+static void update_history(int16_t *history_tab, int value) {
+    *history_tab +=
+        (int16_t)(value - ABS(value) * (*history_tab) / max_history_value);
+}
+
+/*
+ * Update the history entry with the given value.
+ */
+void next_update_history(SearchData *sd, int mask, int value) {
+    Position *p = sd->position;
+
+    value = clamp(value, -max_history_value, max_history_value);
+
+    update_history(&sd->history_tab[p->turn][mask], value);
+
+    if (sd->ply <= LOW_PLY_HISTORY_SIZE) {
+        assert(sd->ply > 0);
+        update_history(&sd->low_ply_history_tab[sd->ply - 1][mask], value);
+    }
+}
+
+move_t next_move(SearchData *sd) {
+    heap_section_t section = sd->moves_heap->current_section;
+    SearchStatus *st = sd->current;
+    Position *p = sd->position;
     move_t move;
 
     switch (st->st_phase) {
@@ -134,6 +187,7 @@ move_t next_move(struct SearchData *sd) {
         print(9, "HashMove\n");
 #endif
         if (dbase_legal_move(p, st->st_hashmove)) {
+            st->st_generated = HashMove;
             st->st_phase = GenerateCaptures;
             return st->st_hashmove;
         } else {
@@ -153,7 +207,7 @@ move_t next_move(struct SearchData *sd) {
             int to = bitboard_find_set_bit(targets);
             targets &= targets - 1;
 
-            dbase_gen_to(p, to, sd->heap);
+            dbase_gen_to(p, to, sd->moves_heap);
         }
 
         BitBoard promoting_pawns =
@@ -162,16 +216,16 @@ move_t next_move(struct SearchData *sd) {
             int from = bitboard_find_set_bit(promoting_pawns);
             promoting_pawns &= promoting_pawns - 1;
 
-            dbase_gen_from(p, from, sd->heap);
+            dbase_gen_from(p, from, sd->moves_heap);
         }
 
         grow_data_heap(sd);
         for (unsigned int j = section->start; j < section->end; j++) {
-            sd->data_heap[j] = swap_off(p, sd->heap->data[j]);
+            sd->data_heap[j] = swap_off(p, sd->moves_heap->data[j]);
         }
 
         unsigned int last_end = section->end;
-        dbase_gen_enpas(p, sd->heap);
+        dbase_gen_enpas(p, sd->moves_heap);
         grow_data_heap(sd);
 
         for (unsigned int j = last_end; j < section->end; j++) {
@@ -196,14 +250,17 @@ move_t next_move(struct SearchData *sd) {
                 }
             }
             if (best >= 0) {
-                move = sd->heap->data[besti];
+                move = sd->moves_heap->data[besti];
                 section->end--;
 
-                sd->heap->data[besti] = sd->heap->data[section->end];
+                sd->moves_heap->data[besti] =
+                    sd->moves_heap->data[section->end];
                 sd->data_heap[besti] = sd->data_heap[section->end];
 
                 if (move == st->st_hashmove)
                     continue;
+
+                st->st_generated = GainingCapture;
 
                 return move;
             } else
@@ -217,6 +274,7 @@ move_t next_move(struct SearchData *sd) {
 #endif
         st->st_k1 = M_NONE;
         if (move != st->st_hashmove && dbase_legal_move(p, move)) {
+            st->st_generated = Killer1;
             st->st_phase = Killer2;
             st->st_k1 = move;
 
@@ -231,6 +289,7 @@ move_t next_move(struct SearchData *sd) {
 #endif
         st->st_k2 = M_NONE;
         if (move != st->st_hashmove && dbase_legal_move(p, move)) {
+            st->st_generated = Killer2;
             st->st_phase = CounterMv;
             st->st_k2 = move;
 
@@ -246,11 +305,12 @@ move_t next_move(struct SearchData *sd) {
 #endif
         st->st_cm = M_NONE;
         if (lmove != M_NULL) {
-            move = sd->counterTab[p->turn][lmove & 4095];
+            move = sd->counter_tab[p->turn][lmove & 4095];
 
             if (move != M_NONE && move != st->st_hashmove &&
                 move != st->st_k1 && move != st->st_k2 &&
                 dbase_legal_move(p, move)) {
+                st->st_generated = CounterMv;
                 st->st_phase = Killer3;
                 st->st_cm = move;
 
@@ -275,6 +335,7 @@ move_t next_move(struct SearchData *sd) {
             if (move != st->st_hashmove && move != st->st_k1 &&
                 move != st->st_k2 && move != st->st_cm &&
                 dbase_legal_move(p, move)) {
+                st->st_generated = Killer3;
                 st->st_phase = LoosingCapture;
                 st->st_k3 = move;
 
@@ -298,16 +359,18 @@ move_t next_move(struct SearchData *sd) {
                 }
             }
 
-            move = sd->heap->data[besti];
+            move = sd->moves_heap->data[besti];
             section->end--;
 
-            sd->heap->data[besti] = sd->heap->data[section->end];
+            sd->moves_heap->data[besti] = sd->moves_heap->data[section->end];
             sd->data_heap[besti] = sd->data_heap[section->end];
 
             st->st_phase = LoosingCapture;
 
             if (move == st->st_hashmove)
                 continue;
+
+            st->st_generated = LoosingCapture;
 
             return move;
         }
@@ -320,12 +383,12 @@ move_t next_move(struct SearchData *sd) {
         const BitBoard empty = ~(p->mask[White][0] | p->mask[Black][0]);
 
         if (p->castle & CastleMask[p->turn][0]) {
-            heap_append(sd->heap,
+            heap_append(sd->moves_heap,
                         dbase_make_move(p->turn == White ? e1 : e8,
                                         p->turn == White ? g1 : g8, M_SCASTLE));
         }
         if (p->castle & CastleMask[p->turn][1]) {
-            heap_append(sd->heap,
+            heap_append(sd->moves_heap,
                         dbase_make_move(p->turn == White ? e1 : e8,
                                         p->turn == White ? c1 : c8, M_LCASTLE));
         }
@@ -339,7 +402,7 @@ move_t next_move(struct SearchData *sd) {
             while (attacks) {
                 int to = bitboard_find_set_bit(attacks);
                 attacks &= attacks - 1;
-                heap_append(sd->heap, dbase_make_move(from, to, 0));
+                heap_append(sd->moves_heap, dbase_make_move(from, to, 0));
             }
         }
 
@@ -357,7 +420,7 @@ move_t next_move(struct SearchData *sd) {
             tmp2 &= tmp2 - 1;
 
             int fr = (p->turn == White) ? to - 8 : to + 8;
-            heap_append(sd->heap, dbase_make_move(fr, to, 0));
+            heap_append(sd->moves_heap, dbase_make_move(fr, to, 0));
         }
 
         tmp &= ThirdRank[p->turn];
@@ -374,7 +437,13 @@ move_t next_move(struct SearchData *sd) {
             tmp &= tmp - 1;
 
             int fr = (p->turn == White) ? to - 16 : to + 16;
-            heap_append(sd->heap, dbase_make_move(fr, to, M_PAWND));
+            heap_append(sd->moves_heap, dbase_make_move(fr, to, M_PAWND));
+        }
+
+        grow_data_heap(sd);
+        for (unsigned int j = section->start; j < section->end; j++) {
+            sd->data_heap[j] =
+                next_get_history_value(sd, sd->moves_heap->data[j] & 4095);
         }
 
         st->st_phase = HistoryMoves;
@@ -385,24 +454,26 @@ move_t next_move(struct SearchData *sd) {
         print(9, "HistoryMoves\n");
 #endif
         while (section->end > section->start) {
-            int besti = section->start;
-            int best = sd->historyTab[p->turn][sd->heap->data[besti] & 4095];
+            unsigned int besti = section->start;
+            int best = sd->data_heap[besti];
 
             for (unsigned int i = section->start + 1; i < section->end; i++) {
-                int hval = sd->historyTab[p->turn][sd->heap->data[i] & 4095];
-                if (hval > best) {
-                    best = hval;
+                if (sd->data_heap[i] > best) {
+                    best = sd->data_heap[i];
                     besti = i;
                 }
             }
-            move = sd->heap->data[besti];
+            move = sd->moves_heap->data[besti];
 
             section->end--;
-            sd->heap->data[besti] = sd->heap->data[section->end];
+            sd->moves_heap->data[besti] = sd->moves_heap->data[section->end];
+            sd->data_heap[besti] = sd->data_heap[section->end];
 
             if (move == st->st_hashmove || move == st->st_k1 ||
                 move == st->st_k2 || move == st->st_k3 || move == st->st_cm)
                 continue;
+
+            st->st_generated = HistoryMoves;
 
             return move;
         }
@@ -414,10 +485,10 @@ move_t next_move(struct SearchData *sd) {
     return M_NONE;
 }
 
-move_t next_evasion(struct SearchData *sd) {
-    heap_section_t section = sd->heap->current_section;
-    struct SearchStatus *st = sd->current;
-    struct Position *p = sd->position;
+move_t next_evasion(SearchData *sd) {
+    heap_section_t section = sd->moves_heap->current_section;
+    SearchStatus *st = sd->current;
+    Position *p = sd->position;
     move_t move;
 
     switch (st->st_phase) {
@@ -426,7 +497,9 @@ move_t next_evasion(struct SearchData *sd) {
         print(9, "HashMove\n");
 #endif
         if (dbase_legal_move(p, st->st_hashmove)) {
+            st->st_generated = HashMove;
             st->st_phase = GenerateCaptures;
+
             return st->st_hashmove;
         } else {
             st->st_hashmove = M_NONE;
@@ -451,16 +524,16 @@ move_t next_evasion(struct SearchData *sd) {
         while (targets) {
             int to = bitboard_find_set_bit(targets);
             targets &= targets - 1;
-            dbase_gen_to(p, to, sd->heap);
+            dbase_gen_to(p, to, sd->moves_heap);
         }
 
         grow_data_heap(sd);
         for (unsigned int j = section->start; j < section->end; j++) {
-            sd->data_heap[j] = swap_off(p, sd->heap->data[j]);
+            sd->data_heap[j] = swap_off(p, sd->moves_heap->data[j]);
         }
 
         unsigned int last_end = section->end;
-        dbase_gen_enpas(p, sd->heap);
+        dbase_gen_enpas(p, sd->moves_heap);
         grow_data_heap(sd);
 
         for (unsigned int j = last_end; j < section->end; j++) {
@@ -480,16 +553,19 @@ move_t next_evasion(struct SearchData *sd) {
                 }
             }
             if (best >= 0) {
-                move = sd->heap->data[besti];
+                move = sd->moves_heap->data[besti];
                 section->end--;
 
-                sd->heap->data[besti] = sd->heap->data[section->end];
+                sd->moves_heap->data[besti] =
+                    sd->moves_heap->data[section->end];
                 sd->data_heap[besti] = sd->data_heap[section->end];
 
                 st->st_phase = GainingCapture;
 
                 if (move == st->st_hashmove)
                     continue;
+
+                st->st_generated = GainingCapture;
 
                 return move;
             } else
@@ -503,6 +579,7 @@ move_t next_evasion(struct SearchData *sd) {
 #endif
         st->st_k1 = M_NONE;
         if (move != st->st_hashmove && dbase_legal_move(p, move)) {
+            st->st_generated = Killer1;
             st->st_phase = Killer2;
             st->st_k1 = move;
 
@@ -517,6 +594,7 @@ move_t next_evasion(struct SearchData *sd) {
 #endif
         st->st_k2 = M_NONE;
         if (move != st->st_hashmove && dbase_legal_move(p, move)) {
+            st->st_generated = Killer2;
             st->st_phase = CounterMv;
             st->st_k2 = move;
 
@@ -532,11 +610,12 @@ move_t next_evasion(struct SearchData *sd) {
 #endif
         st->st_cm = M_NONE;
         if (lmove != M_NULL) {
-            move = sd->counterTab[p->turn][lmove & 4095];
+            move = sd->counter_tab[p->turn][lmove & 4095];
 
             if (move != M_NONE && move != st->st_hashmove &&
                 move != st->st_k1 && move != st->st_k2 &&
                 dbase_legal_move(p, move)) {
+                st->st_generated = CounterMv;
                 st->st_phase = Killer3;
                 st->st_cm = move;
 
@@ -561,7 +640,8 @@ move_t next_evasion(struct SearchData *sd) {
             if (move != st->st_hashmove && move != st->st_k1 &&
                 move != st->st_k2 && move != st->st_cm &&
                 dbase_legal_move(p, move)) {
-                st->st_phase = /* HistoryMoves; */ LoosingCapture;
+                st->st_generated = Killer3;
+                st->st_phase = LoosingCapture;
                 st->st_k3 = move;
 
                 return move;
@@ -582,16 +662,18 @@ move_t next_evasion(struct SearchData *sd) {
                     besti = i;
                 }
             }
-            move = sd->heap->data[besti];
+            move = sd->moves_heap->data[besti];
 
             section->end--;
-            sd->heap->data[besti] = sd->heap->data[section->end];
+            sd->moves_heap->data[besti] = sd->moves_heap->data[section->end];
             sd->data_heap[besti] = sd->data_heap[section->end];
 
             st->st_phase = LoosingCapture;
 
             if (move == st->st_hashmove)
                 continue;
+
+            st->st_generated = LoosingCapture;
 
             return move;
         }
@@ -612,20 +694,23 @@ move_t next_evasion(struct SearchData *sd) {
             int to = bitboard_find_set_bit(king_flight_squares);
             king_flight_squares &= king_flight_squares - 1;
             if (!(p->atkFr[to] & p->mask[OPP(p->turn)][0]))
-                heap_append(sd->heap, dbase_make_move(kp, to, 0));
+                heap_append(sd->moves_heap, dbase_make_move(kp, to, 0));
         }
-
-        BitBoard sliding_attackers =
-            (p->mask[OPP(p->turn)][Bishop] | p->mask[OPP(p->turn)][Rook] |
-             p->mask[OPP(p->turn)][Queen]) &
-            p->atkFr[kp];
 
         BitBoard interpositions = 0;
 
-        while (sliding_attackers) {
-            int attacker_sq = bitboard_find_set_bit(sliding_attackers);
-            sliding_attackers &= sliding_attackers - 1;
-            interpositions = InterPath[kp][attacker_sq];
+        /*
+         * An interposition is only legal if a single slider checks
+         * the king: in a double check one piece cannot block both
+         * lines to the king, and a knight or pawn check cannot be
+         * blocked at all.
+         */
+        {
+            BitBoard checkers = p->atkFr[kp] & p->mask[OPP(p->turn)][0];
+
+            if (checkers && !(checkers & (checkers - 1)) &&
+                (checkers & p->slidingPieces))
+                interpositions = InterPath[kp][bitboard_find_set_bit(checkers)];
         }
 
         BitBoard non_pawns = (p->mask[p->turn][0] & ~p->mask[p->turn][King]) &
@@ -639,7 +724,7 @@ move_t next_evasion(struct SearchData *sd) {
             while (blocking) {
                 int to = bitboard_find_set_bit(blocking);
                 blocking &= blocking - 1;
-                heap_append(sd->heap, dbase_make_move(from, to, 0));
+                heap_append(sd->moves_heap, dbase_make_move(from, to, 0));
             }
         }
 
@@ -650,7 +735,9 @@ move_t next_evasion(struct SearchData *sd) {
         else
             pawns = bitboard_shift_down(pawns);
 
-        BitBoard pawns_to = pawns = (pawns & empty);
+        BitBoard pawns_to = pawns & interpositions;
+
+        pawns = (pawns & empty);
 
         while (pawns_to) {
             int to = bitboard_find_set_bit(pawns_to);
@@ -658,12 +745,16 @@ move_t next_evasion(struct SearchData *sd) {
             int fr = (p->turn == White) ? to - 8 : to + 8;
 
             if (dbase_is_promo_square(to)) {
-                heap_append(sd->heap, dbase_make_promotion(fr, to, Queen, 0));
-                heap_append(sd->heap, dbase_make_promotion(fr, to, Knight, 0));
-                heap_append(sd->heap, dbase_make_promotion(fr, to, Rook, 0));
-                heap_append(sd->heap, dbase_make_promotion(fr, to, Bishop, 0));
+                heap_append(sd->moves_heap,
+                            dbase_make_promotion(fr, to, Queen, 0));
+                heap_append(sd->moves_heap,
+                            dbase_make_promotion(fr, to, Knight, 0));
+                heap_append(sd->moves_heap,
+                            dbase_make_promotion(fr, to, Rook, 0));
+                heap_append(sd->moves_heap,
+                            dbase_make_promotion(fr, to, Bishop, 0));
             } else
-                heap_append(sd->heap, dbase_make_move(fr, to, 0));
+                heap_append(sd->moves_heap, dbase_make_move(fr, to, 0));
         }
 
         pawns &= ThirdRank[p->turn];
@@ -673,13 +764,19 @@ move_t next_evasion(struct SearchData *sd) {
         else
             pawns = bitboard_shift_down(pawns);
 
-        pawns &= empty;
+        pawns &= interpositions;
 
         while (pawns) {
             int to = bitboard_find_set_bit(pawns);
             pawns &= pawns - 1;
             int fr = (p->turn == White) ? to - 16 : to + 16;
-            heap_append(sd->heap, dbase_make_move(fr, to, M_PAWND));
+            heap_append(sd->moves_heap, dbase_make_move(fr, to, M_PAWND));
+        }
+
+        grow_data_heap(sd);
+        for (unsigned int j = section->start; j < section->end; j++) {
+            sd->data_heap[j] =
+                next_get_history_value(sd, sd->moves_heap->data[j] & 4095);
         }
 
         st->st_phase = HistoryMoves;
@@ -692,23 +789,25 @@ move_t next_evasion(struct SearchData *sd) {
 #endif
         while (section->end > section->start) {
             unsigned int besti = section->start;
-            int best = sd->historyTab[p->turn][sd->heap->data[besti] & 4095];
+            int best = sd->data_heap[besti];
 
             for (unsigned int i = section->start + 1; i < section->end; i++) {
-                int hval = sd->historyTab[p->turn][sd->heap->data[i] & 4095];
-                if (hval > best) {
-                    best = hval;
+                if (sd->data_heap[i] > best) {
+                    best = sd->data_heap[i];
                     besti = i;
                 }
             }
-            move = sd->heap->data[besti];
+            move = sd->moves_heap->data[besti];
 
             section->end--;
-            sd->heap->data[besti] = sd->heap->data[section->end];
+            sd->moves_heap->data[besti] = sd->moves_heap->data[section->end];
+            sd->data_heap[besti] = sd->data_heap[section->end];
 
             if (move == st->st_hashmove || move == st->st_k1 ||
                 move == st->st_k2 || move == st->st_k3 || move == st->st_cm)
                 continue;
+
+            st->st_generated = HistoryMoves;
 
             return move;
         }
@@ -719,9 +818,9 @@ move_t next_evasion(struct SearchData *sd) {
     return M_NONE;
 }
 
-static void next_generate_qcaptures(struct SearchData *sd, int alpha) {
-    heap_section_t section = sd->heap->current_section;
-    struct Position *p = sd->position;
+static void next_generate_qcaptures(SearchData *sd, int alpha) {
+    heap_section_t section = sd->moves_heap->current_section;
+    Position *p = sd->position;
     BitBoard pwn7th;
     BitBoard att, def;
     int score;
@@ -735,7 +834,6 @@ static void next_generate_qcaptures(struct SearchData *sd, int alpha) {
 
     while (pwn7th) {
         int next;
-        int j;
         BitBoard tmp;
 
         i = bitboard_find_set_bit(pwn7th);
@@ -746,7 +844,7 @@ static void next_generate_qcaptures(struct SearchData *sd, int alpha) {
             move_t move = dbase_make_promotion(i, next, Queen, 0);
             int sw;
             if ((sw = swap_off(p, move)) >= 0) {
-                heap_append(sd->heap, move);
+                heap_append(sd->moves_heap, move);
                 grow_data_heap(sd);
                 sd->data_heap[section->end - 1] = sw;
             }
@@ -755,39 +853,34 @@ static void next_generate_qcaptures(struct SearchData *sd, int alpha) {
         tmp = p->atkTo[i] & p->mask[OPP(p->turn)][0];
         while (tmp) {
             int sw;
-            j = bitboard_find_set_bit(tmp);
+            int j = bitboard_find_set_bit(tmp);
             tmp &= tmp - 1;
             move_t move = dbase_make_promotion(i, j, Queen, M_CAPTURE);
             if ((sw = swap_off(p, move)) >= 0) {
-                heap_append(sd->heap, move);
+                heap_append(sd->moves_heap, move);
                 grow_data_heap(sd);
                 sd->data_heap[section->end - 1] = sw;
             }
         }
     }
 
-    if (p->turn == White) {
-        score = eval_material_balance(p) + MaxPos;
-    } else {
-        score = -eval_material_balance(p) + MaxPos;
-    }
+    score = eval_material_balance(p) + p->maxpos_state[p->turn].maxpos;
 
     if (score + Value[Queen] <= alpha)
         return;
     def = p->mask[OPP(p->turn)][Queen];
     while (def) {
         BitBoard tmp2;
-        int j;
         i = bitboard_find_set_bit(def);
         def &= def - 1;
         tmp2 = p->atkFr[i] & att;
         while (tmp2) {
-            j = bitboard_find_set_bit(tmp2);
+            int j = bitboard_find_set_bit(tmp2);
             tmp2 &= tmp2 - 1;
             move_t move = dbase_make_move(j, i, M_CAPTURE);
             int sw = swap_off(p, move);
             if (sw >= 0) {
-                heap_append(sd->heap, move);
+                heap_append(sd->moves_heap, move);
                 grow_data_heap(sd);
                 sd->data_heap[section->end - 1] = sw;
             }
@@ -798,17 +891,16 @@ static void next_generate_qcaptures(struct SearchData *sd, int alpha) {
     def = p->mask[OPP(p->turn)][Rook];
     while (def) {
         BitBoard tmp2;
-        int j;
         i = bitboard_find_set_bit(def);
         def &= def - 1;
         tmp2 = p->atkFr[i] & att;
         while (tmp2) {
-            j = bitboard_find_set_bit(tmp2);
+            int j = bitboard_find_set_bit(tmp2);
             tmp2 &= tmp2 - 1;
             move_t move = dbase_make_move(j, i, M_CAPTURE);
             int sw = swap_off(p, move);
             if (sw >= 0) {
-                heap_append(sd->heap, move);
+                heap_append(sd->moves_heap, move);
                 grow_data_heap(sd);
                 sd->data_heap[section->end - 1] = sw;
             }
@@ -819,17 +911,16 @@ static void next_generate_qcaptures(struct SearchData *sd, int alpha) {
     def = p->mask[OPP(p->turn)][Bishop] | p->mask[OPP(p->turn)][Knight];
     while (def) {
         BitBoard tmp2;
-        int j;
         i = bitboard_find_set_bit(def);
         def &= def - 1;
         tmp2 = p->atkFr[i] & att;
         while (tmp2) {
-            j = bitboard_find_set_bit(tmp2);
+            int j = bitboard_find_set_bit(tmp2);
             tmp2 &= tmp2 - 1;
             move_t move = dbase_make_move(j, i, M_CAPTURE);
             int sw = swap_off(p, move);
             if (sw >= 0) {
-                heap_append(sd->heap, move);
+                heap_append(sd->moves_heap, move);
                 grow_data_heap(sd);
                 sd->data_heap[section->end - 1] = sw;
             }
@@ -840,17 +931,16 @@ static void next_generate_qcaptures(struct SearchData *sd, int alpha) {
     def = p->mask[OPP(p->turn)][Pawn];
     while (def) {
         BitBoard tmp2;
-        int j;
         i = bitboard_find_set_bit(def);
         def &= def - 1;
         tmp2 = p->atkFr[i] & att;
         while (tmp2) {
-            j = bitboard_find_set_bit(tmp2);
+            int j = bitboard_find_set_bit(tmp2);
             tmp2 &= tmp2 - 1;
             move_t move = dbase_make_move(j, i, M_CAPTURE);
             int sw = swap_off(p, move);
             if (sw >= 0) {
-                heap_append(sd->heap, move);
+                heap_append(sd->moves_heap, move);
                 grow_data_heap(sd);
                 sd->data_heap[section->end - 1] = sw;
             }
@@ -858,9 +948,9 @@ static void next_generate_qcaptures(struct SearchData *sd, int alpha) {
     }
 }
 
-move_t next_move_q(struct SearchData *sd, int alpha) {
-    heap_section_t section = sd->heap->current_section;
-    struct SearchStatus *st = sd->current;
+move_t next_move_q(SearchData *sd, int alpha) {
+    heap_section_t section = sd->moves_heap->current_section;
+    SearchStatus *st = sd->current;
     move_t move;
 
     switch (st->st_phase) {
@@ -888,9 +978,9 @@ move_t next_move_q(struct SearchData *sd, int alpha) {
                 }
             }
 
-            move = sd->heap->data[besti];
+            move = sd->moves_heap->data[besti];
             section->end--;
-            sd->heap->data[besti] = sd->heap->data[section->end];
+            sd->moves_heap->data[besti] = sd->moves_heap->data[section->end];
             sd->data_heap[besti] = sd->data_heap[section->end];
 
             return move;
@@ -906,8 +996,8 @@ move_t next_move_q(struct SearchData *sd, int alpha) {
  * Enter move in Killertable
  */
 
-void next_put_killer(struct SearchData *sd, move_t m) {
-    struct KillerEntry *k = sd->killer;
+void next_put_killer(SearchData *sd, move_t m) {
+    KillerEntry *k = sd->killer;
 
     if (m == k->killer1) {
         k->kcount1 += 1;
@@ -935,8 +1025,7 @@ void next_put_killer(struct SearchData *sd, move_t m) {
     }
 }
 
-static void test_next_move(struct SearchData *sd,
-                           move_t (*func)(struct SearchData *)) {
+static void test_next_move(SearchData *sd, move_t (*func)(SearchData *)) {
     bool comma = false;
     next_enter_node(sd);
 
@@ -958,12 +1047,12 @@ static void test_next_move(struct SearchData *sd,
     print(0, "\n");
 }
 
-move_t next_move_q_fixed_alpha(struct SearchData *sd) {
+move_t next_move_q_fixed_alpha(SearchData *sd) {
     return next_move_q(sd, -500000);
 }
 
-void next_test_generators(struct Position *p) {
-    struct SearchData *sd = next_create_data(p);
+void next_test_generators(Position *p) {
+    SearchData *sd = next_create_data(p);
     print(0, "next_move:\n");
     test_next_move(sd, &next_move);
     print(0, "\nNextEvasion:\n");

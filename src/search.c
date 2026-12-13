@@ -39,17 +39,16 @@
 #include "commands.h"
 #include "config.h"
 #include "dbase.h"
-#include "evaluation.h"
 #include "hashtable.h"
 #include "heap.h"
 #include "init.h"
 #include "inline.h"
 #include "mates.h"
+#include "neural_net.h"
 #include "next.h"
 #include "probe.h"
 #include "random.h"
 #include "recog.h"
-#include "safe_malloc.h"
 #include "search_io.h"
 #include "state_machine.h"
 #include "swap.h"
@@ -60,6 +59,7 @@
 #include <string.h>
 
 #if HAVE_LIBPTHREAD
+#include "safe_malloc.h"
 #include <pthread.h>
 #endif
 
@@ -71,13 +71,13 @@
 #define FUTILITY 1
 #define EXTENDED_FUTILITY 1
 #define RAZORING 1
+#define HISTORY_MALUS 1
 
 #define REVERSE "\x1B[7m"
 #define NORMAL "\x1B[0m"
 
-#define DEFERRED_DEPTH_OFFSET 32768
-
-#define ALTERNATE_DELTA 1500
+// Define this to get insights on fail-high nodes that take very long
+#undef FORENSICS
 
 /*
  * We use fractional ply extensions.
@@ -92,47 +92,45 @@ static const int OnePly = 16;
  * discovered check.
  */
 
-int ExtendInCheck = 14;
-int ExtendDoubleCheck = 4;
-int ExtendDiscoveredCheck = 4;
-int ExtendSingularReply = 12;
+static const int ExtendInCheck = 12;
+static const int ExtendSingularReply = 12;
 
 /*
  * A passed pawn push to the seventh rank is extended.
  */
 
-int ExtendPassedPawn = 14;
-int ExtendZugzwang = 12;
+static const int ExtendPassedPawn = 14;
+static const int ExtendZugzwang = 12;
 
 /*
  * The tree below a null move is searched with reduced search depth.
  */
 
-int ReduceNullMove = 48;
-int ReduceNullMoveDeep = 65;
+static const int ReduceNullMove = 65;
 
 /*
  * Captures and recaptures are extended.
  */
 
-int16_t ExtendRecapture[] = {0, 4, 6, 6, 8, 10};
+static const int16_t ExtendRecapture[] = {0, 4, 6, 6, 8, 10};
 
 static const int PVWindow = 250;
 static const int ResearchWindow = 1500;
-
-static const int MateDepth = 3;
 
 /**
  * search tree data
  */
 
-int MaxDepth;
+OPTIONAL_ATOMIC int MaxDepth;
 
-unsigned long RCExt, ChkExt, DiscExt, DblExt, SingExt, PPExt, ZZExt;
+OPTIONAL_ATOMIC unsigned long RCExt, ChkExt, DiscExt, DblExt, SingExt, PPExt,
+    ZZExt;
+OPTIONAL_ATOMIC unsigned long NMTry, NMCut;
 unsigned long HardLimit, SoftLimit, SoftLimit2;
 unsigned long StartTime, WallTimeStart;
 unsigned long CurTime;
 unsigned long FHTime;
+
 bool AbortSearch;
 bool NeedTime = false;
 int PrintOK;
@@ -173,16 +171,12 @@ static char BestLine[2048];
 static char ShortBestLine[2048];
 static char AnalysisLine[4096];
 
-OPTIONAL_ATOMIC unsigned long HTry, HHit, PTry, PHit, STry, SHit;
+OPTIONAL_ATOMIC unsigned long HTry, HHit, STry, SHit;
 
 /* prototypes for search routines */
 
-static int search_quies(struct SearchData *, int, int, int);
-#if MP
-static int search_negascout(struct SearchData *, int, int, int, int, int);
-#else
-static int search_negascout(struct SearchData *, int, int, int, int);
-#endif
+static int search_quies(SearchData *, int, int, int);
+static int search_negascout(SearchData *, int, int, int, int);
 
 /*
  * Threshold for bpd logging: log only "quiet" positions, i.e. those
@@ -201,7 +195,7 @@ static const int bpd_log_eval_diff_threshold = 650;
  * check for user input.
  *
  */
-static bool search_terminate(struct SearchData *sd) {
+static bool search_terminate(SearchData *sd) {
     if ((sd->nodes_cnt + sd->qnodes_cnt) > sd->check_nodes_cnt) {
         unsigned long now = utils_get_time();
 
@@ -215,7 +209,7 @@ static bool search_terminate(struct SearchData *sd) {
 
         if (sd->master && utils_input_ready()) {
             char buffer[64];
-            struct Command *theCommand;
+            Command *theCommand;
 
             utils_read_line(buffer, 64);
 
@@ -281,6 +275,15 @@ static bool search_terminate(struct SearchData *sd) {
     return false;
 }
 
+static int search_mate_depth(int score) {
+    if (score > CMLIMIT) {
+        return INF - score + 1;
+    } else if (score < -CMLIMIT) {
+        return score + INF + 1;
+    }
+    return MaxDepth;
+}
+
 /*
  * Support routine for recpature extensions
  */
@@ -295,6 +298,8 @@ static bool search_is_recapture(int piece1, int piece2) {
     }
 }
 
+static const bool skip_check_extend = false;
+
 /*
  * Decide wether to extend the check due to the following conditions:
  *  - double check
@@ -302,8 +307,10 @@ static bool search_is_recapture(int piece1, int piece2) {
  *  - check with only one legal response
  *
  */
+static int search_check_extend(Position *p) {
+    if (skip_check_extend)
+        return 0;
 
-static int search_check_extend(struct Position *p) {
     int kp = p->kingSq[p->turn];
     BitBoard att;
 
@@ -322,7 +329,7 @@ static int search_check_extend(struct Position *p) {
         int i;
         int cnt = 0;
 
-        DblExt++;
+        // DblExt++;
 
         ff = KingEPM[kp] & ~p->mask[p->turn][0];
         att &= p->slidingPieces;
@@ -339,7 +346,7 @@ static int search_check_extend(struct Position *p) {
             if (!(p->atkFr[i] & p->mask[OPP(p->turn)][0]))
                 cnt++;
             if (cnt > 1)
-                return ExtendDoubleCheck;
+                return 0; // ExtendDoubleCheck;
         }
     } else {
         BitBoard ff;
@@ -353,8 +360,8 @@ static int search_check_extend(struct Position *p) {
 
         /* discovered check */
         if (atp != M_TO((p->actLog - 1)->gl_Move)) {
-            DiscExt++;
-            nd = ExtendDiscoveredCheck;
+            // DiscExt++;
+            nd = 0; // ExtendDiscoveredCheck;
         }
 
         ff = KingEPM[kp] & ~p->mask[p->turn][0];
@@ -447,7 +454,7 @@ static int search_check_extend(struct Position *p) {
  * Compute an optimistic score for a move.
  */
 
-static int search_score_move(struct Position *p, move_t move) {
+static int search_score_move(Position *p, move_t move) {
     int score = 0;
 
     if (move & M_CAPTURE)
@@ -469,16 +476,59 @@ static int search_score_move(struct Position *p, move_t move) {
     return score;
 }
 
+#ifdef DEBUG_HISTORY
+static int history_max = 0;
+static int history_min = 0;
+#endif
+
 /*
  * Store the result of the full width search
  */
+static void search_store_result(SearchData *sd, int score, int alpha, int beta,
+                                move_t move, int depth, int threat) {
+    const Position *p = sd->position;
 
-static void search_store_result(struct SearchData *sd, int score, int alpha,
-                                int beta, move_t move, int depth, int threat) {
-    struct Position *p = sd->position;
+    if (!(move & M_TACTICAL) && score >= beta) {
+        int bonus = depth / 5 + 1;
 
-    if (!(move & M_TACTICAL) && score > alpha) {
-        sd->historyTab[p->turn][move & 4095] += depth * depth;
+        if (bonus <= 0) {
+            print(1, "bonus = %d\n", bonus);
+            exit(1);
+        }
+
+        int move_masked = move & 4095;
+
+        next_update_history(sd, move_masked, bonus);
+
+#ifdef DEBUG_HISTORY
+        if (history_tab[move_masked] > history_max) {
+            history_max = history_tab[move_masked];
+            print(1, "history min = %d max = %d \r", history_min, history_max);
+        }
+#endif
+
+#ifdef HISTORY_MALUS
+        SearchStatus *st = sd->current;
+
+        if (st->st_phase == HistoryMoves) {
+            heap_section_t s = sd->non_tactical_moves_heap->current_section;
+            for (unsigned int i = s->start; i < s->end; i++) {
+                int previous_move_masked =
+                    sd->non_tactical_moves_heap->data[i] & 4095;
+                if (previous_move_masked != move_masked) {
+                    next_update_history(sd, previous_move_masked, -bonus);
+
+#ifdef DEBUG_HISTORY
+                    if (history_tab[previous_move_masked] < history_min) {
+                        history_min = history_tab[previous_move_masked];
+                        print(1, "history min = %d max = %d \r", history_min,
+                              history_max);
+                    }
+#endif
+                }
+            }
+        }
+#endif
     }
 
     ht_store(p->hkey, score, alpha, beta, move, depth, threat, sd->ply
@@ -497,8 +547,8 @@ static void search_store_result(struct SearchData *sd, int score, int alpha,
  *
  */
 
-static int search_quies(struct SearchData *sd, int alpha, int beta, int depth) {
-    struct Position *p = sd->position;
+static int search_quies(SearchData *sd, int alpha, int beta, int depth) {
+    Position *p = sd->position;
     int best;
     move_t move;
     int talpha;
@@ -519,7 +569,7 @@ static int search_quies(struct SearchData *sd, int alpha, int beta, int depth) {
      * Probe recognizers. If the probe is successful, use the
      * recognizer score as evaluation score.
      *
-     * Otherwise, use eval_position()
+     * Otherwise, use nn_evaluate_position()
      */
 
     switch (recog_probe(p, &tmp)) {
@@ -539,7 +589,7 @@ static int search_quies(struct SearchData *sd, int alpha, int beta, int depth) {
         }
         break;
     default:
-        best = eval_position(p);
+        best = nn_evaluate_position(p);
         break;
     }
 
@@ -577,26 +627,68 @@ EXIT:
 }
 
 /*
+ * Determines whether the side to move is unlikely to be in zugzwang.
+ */
+static bool is_zugzwang_unlikely(Position *p) {
+    return (bitboard_count_bits(p->mask[p->turn][Queen]) > 0) ||
+           (bitboard_count_bits(p->mask[p->turn][Knight] |
+                                p->mask[p->turn][Bishop] |
+                                p->mask[p->turn][Rook]) >= 2);
+}
+
+#ifdef FORENSICS
+#include "outlier.h"
+#include "safe_malloc.h"
+
+static void search_print_moves_leading_to_position(SearchData *sd) {
+    Position *p = sd->position;
+
+    if (sd->ply == 0) {
+        return;
+    }
+
+    move_t *history = safe_malloc(sd->ply * sizeof(move_t));
+
+    for (int i = sd->ply - 1; i >= 0; i--) {
+        move_t move = (p->actLog - 1)->gl_Move;
+        history[i] = move;
+
+        if (move == M_NULL) {
+            dbase_undo_null(p);
+        } else {
+            dbase_undo_move(p, move);
+        }
+    }
+
+    for (int i = 0; i < sd->ply; i++) {
+        char buffer[16];
+
+        move_t move = history[i];
+
+        if (move == M_NULL) {
+            print(1, "<null> ");
+            dbase_do_null(p);
+        } else {
+            print(1, "%s ", dbase_san(p, move, buffer));
+            dbase_do_move(p, move);
+        }
+    }
+
+    free(history);
+}
+#endif
+
+/*
  * The main search_negascout routine with handles things like
  * search extensions, hash table lookup etc.
  *
  * It recursively calls itself until depth is exhausted.
  * Than `search_quies` is called.
- *
- * This is modified to perform an 'ABDADA' search if MP is defined.
- * See Jean-Christophe Weill, "The ABDADA Distributed Minimax-Search Algorithm"
- * ICCA Journal, Volume 19, No. 1, pp. 3-16
  */
-
-static int search_negascout(struct SearchData *sd, int alpha, int beta,
-                            const int depth, int node_type
-#if MP
-                            ,
-                            int exclusiveP
-#endif /* MP  */
-) {
-    struct Position *p = sd->position;
-    struct SearchStatus *st;
+static int search_negascout(SearchData *sd, const int alpha, const int beta,
+                            const int depth, int node_type) {
+    Position *p = sd->position;
+    SearchStatus *st;
     int best = -INF;
     move_t bestm = M_NONE;
     int tmp;
@@ -605,12 +697,15 @@ static int search_negascout(struct SearchData *sd, int alpha, int beta,
     move_t move;
     int extend = 0;
     bool threat = false;
-    int reduce_extensions;
     int next_type;
     bool was_futile = false;
 #if FUTILITY
     int is_futile;
     int optimistic = 0;
+#endif
+#ifdef FORENSICS
+    unsigned int moves_tried = 0;
+    unsigned long nodes_at_start = sd->nodes_cnt + sd->qnodes_cnt;
 #endif
 
     next_enter_node(sd);
@@ -628,11 +723,7 @@ static int search_negascout(struct SearchData *sd, int alpha, int beta,
     if (sd->ply >= MaxDepth)
         goto EXIT;
 
-    /*
-     * Check for insufficent material or theoretical draw.
-     */
-
-    if (/* InsufMat(p) || dbase_check_draw(p) || */ dbase_repeated(p, false)) {
+    if (dbase_repeated(p, false)) {
         best = 0;
         goto EXIT;
     }
@@ -656,7 +747,7 @@ static int search_negascout(struct SearchData *sd, int alpha, int beta,
     HTry++;
 #if MP
     switch (ht_probe(p->hkey, &tmp, depth, &(st->st_hashmove), &threat, sd->ply,
-                     exclusiveP, sd->localHashTable))
+                     sd->localHashTable))
 #else
     switch (
         ht_probe(p->hkey, &tmp, depth, &(st->st_hashmove), &threat, sd->ply))
@@ -683,11 +774,6 @@ static int search_negascout(struct SearchData *sd, int alpha, int beta,
     case Useless:
         threat = !incheck && mates_threat(p, OPP(p->turn));
         break;
-#if MP
-    case OnEvaluation:
-        best = -ON_EVALUATION;
-        goto EXIT;
-#endif
     default:
         break;
     }
@@ -735,45 +821,39 @@ static int search_negascout(struct SearchData *sd, int alpha, int beta,
         int next_depth;
         int nms;
 
+        NMTry++;
+
         next_depth = depth - ReduceNullMove;
 
-        if (next_depth > 0) {
-            next_depth = depth - ReduceNullMoveDeep;
-        }
+#ifdef FORENSICS
+        moves_tried++;
+#endif
 
         dbase_do_null(p);
         if (next_depth < 0) {
             nms = -search_quies(sd, -beta, -beta + 1, 0);
         } else {
-#if MP
-            nms =
-                -search_negascout(sd, -beta, -beta + 1, next_depth, AllNode, 0);
-#else
             nms = -search_negascout(sd, -beta, -beta + 1, next_depth, AllNode);
-#endif
         }
         dbase_undo_null(p);
 
         if (AbortSearch)
             goto EXIT;
         if (nms >= beta) {
-            if (p->nonPawn[p->turn] >= Value[Queen]) {
+            if (is_zugzwang_unlikely(p)) {
+                NMCut++;
                 best = nms;
                 goto EXIT;
             } else {
                 if (next_depth < 0) {
                     nms = search_quies(sd, beta - 1, beta, 0);
                 } else {
-#if MP
-                    nms = search_negascout(sd, beta - 1, beta, next_depth,
-                                           CutNodeNoNull, 0);
-#else
                     nms = search_negascout(sd, beta - 1, beta, next_depth,
                                            CutNodeNoNull);
-#endif
                 }
 
                 if (nms >= beta) {
+                    NMCut++;
                     best = nms;
                     goto EXIT;
                 } else {
@@ -788,7 +868,8 @@ static int search_negascout(struct SearchData *sd, int alpha, int beta,
 #endif /* NULLMOVE */
 
     lmove = (p->actLog - 1)->gl_Move;
-    reduce_extensions = (sd->ply > 2 * sd->depth);
+    int reduce_extensions = (sd->ply > 2 * sd->depth);
+
     talpha = alpha;
 
     switch (node_type) {
@@ -807,11 +888,7 @@ static int search_negascout(struct SearchData *sd, int alpha, int beta,
 #if FUTILITY
     is_futile = !incheck && !threat && alpha < CMLIMIT && alpha > -CMLIMIT;
     if (is_futile) {
-        if (p->turn == White) {
-            optimistic = eval_material_balance(p) + MaxPos;
-        } else {
-            optimistic = -eval_material_balance(p) + MaxPos;
-        }
+        optimistic = eval_material_balance(p) + p->maxpos_state[p->turn].maxpos;
     }
 #endif /* FUTILITY */
 
@@ -820,25 +897,25 @@ static int search_negascout(struct SearchData *sd, int alpha, int beta,
      * a shallow search to find a good candidate.
      */
 
-    if (depth > 2 * OnePly && ((alpha + 1) != beta) &&
+    if (depth > 3 * OnePly && ((alpha + 1) != beta) &&
+        st->st_hashmove != M_NULL && /* !incheck && */
         !dbase_legal_move(p, st->st_hashmove)) {
-#if MP
-        search_negascout(sd, alpha, beta, depth - 2 * OnePly, PVNode, 0);
-#else
-        search_negascout(sd, alpha, beta, depth - 2 * OnePly, PVNode);
-#endif
+        search_negascout(sd, alpha, beta, depth / 2, PVNode);
         st->st_hashmove = sd->pv_save[sd->ply + 1];
     }
 
     /*
      * Search all legal moves
      */
-
     while ((move = incheck ? next_evasion(sd) : next_move(sd)) != M_NONE) {
         int next_depth = extend;
 
         if (move & M_CANY && !dbase_may_castle(p, move))
             continue;
+
+#ifdef FORENSICS
+        moves_tried++;
+#endif
 
         /*
          * recapture extension
@@ -856,9 +933,7 @@ static int search_negascout(struct SearchData *sd, int alpha, int beta,
          * passed pawn push extension
          */
 
-        if (TYPE(p->piece[M_FROM(move)]) == Pawn &&
-            p->nonPawn[OPP(p->turn)] <= Value[Queen]) {
-
+        if (TYPE(p->piece[M_FROM(move)]) == Pawn && nn_phase_index(p) < 2) {
             int to = M_TO(move);
 
             if (((p->turn == White && to >= a7) ||
@@ -935,134 +1010,44 @@ static int search_negascout(struct SearchData *sd, int alpha, int beta,
         dbase_do_move(p, move);
         if (dbase_in_check(p, OPP(p->turn))) {
             dbase_undo_move(p, move);
+            continue;
+        }
+
+        if (!(move & M_TACTICAL)) {
+            heap_append(sd->non_tactical_moves_heap, move);
+        }
+
+        /*
+         * Check extension
+         */
+
+        if (p->material[p->turn] > 0 && dbase_in_check(p, p->turn)) {
+            next_depth +=
+                (reduce_extensions) ? ExtendInCheck >> 1 : ExtendInCheck;
+        }
+
+        /*
+         * Recursively search this position. If depth is exhausted, use
+         * search_quies, otherwise use search_negascout.
+         */
+
+        if (next_depth < 0) {
+            tmp = -search_quies(sd, -beta, -talpha, 0);
+        } else if (bestm != M_NONE && !was_futile) {
+            tmp = -search_negascout(sd, -talpha - 1, -talpha, next_depth,
+                                    next_type);
+            if (tmp > talpha && tmp < beta) {
+                tmp = -search_negascout(sd, -beta, -tmp, next_depth,
+                                        node_type == PVNode ? PVNode : AllNode);
+            }
         } else {
-            /*
-             * Check extension
-             */
-
-            if (p->material[p->turn] > 0 && dbase_in_check(p, p->turn)) {
-                next_depth +=
-                    (reduce_extensions) ? ExtendInCheck >> 1 : ExtendInCheck;
-            }
-
-            /*
-             * Recursively search this position. If depth is exhausted, use
-             * search_quies, otherwise use search_negascout.
-             */
-
-            if (next_depth < 0) {
-                tmp = -search_quies(sd, -beta, -talpha, 0);
-            } else if (bestm != M_NONE && !was_futile) {
-#if MP
-                tmp = -search_negascout(sd, -talpha - 1, -talpha, next_depth,
-                                        next_type, bestm != M_NONE);
-                if (tmp != ON_EVALUATION && tmp > talpha && tmp < beta) {
-                    tmp = -search_negascout(sd, -beta, -tmp, next_depth,
-                                            node_type == PVNode ? PVNode
-                                                                : AllNode,
-                                            bestm != M_NONE);
-                }
-#else
-                tmp = -search_negascout(sd, -talpha - 1, -talpha, next_depth,
-                                        next_type);
-                if (tmp > talpha && tmp < beta) {
-                    tmp = -search_negascout(sd, -beta, -tmp, next_depth,
-                                            node_type == PVNode ? PVNode
-                                                                : AllNode);
-                }
-#endif /* MP */
-            } else {
-#if MP
-                tmp = -search_negascout(sd, -beta, -talpha, next_depth,
-                                        next_type, bestm != M_NONE);
-#else
-                tmp = -search_negascout(sd, -beta, -talpha, next_depth,
-                                        next_type);
-#endif /* MP */
-            }
-
-            dbase_undo_move(p, move);
-
-            if (AbortSearch)
-                goto EXIT;
-
-#if MP
-            if (tmp == ON_EVALUATION) {
-                /*
-                 * This child is ON_EVALUATION. Remember move and
-                 * depth.
-                 */
-                heap_append(sd->deferred_heap, move);
-                heap_append(sd->deferred_heap,
-                            next_depth + DEFERRED_DEPTH_OFFSET);
-            } else {
-#endif /* MP */
-
-                /*
-                 * beta cutoff, enter move in Killer/Countermove table
-                 */
-
-                if (tmp >= beta) {
-                    if (!(move & M_TACTICAL)) {
-                        next_put_killer(sd, move);
-                        sd->counterTab[p->turn][lmove & 4095] = move;
-                    }
-                    search_store_result(sd, tmp, alpha, beta, move, depth,
-                                        threat);
-                    best = tmp;
-                    goto EXIT;
-                }
-
-                /*
-                 * Improvement on best move to date
-                 */
-
-                if (tmp > best) {
-                    best = tmp;
-                    bestm = move;
-                    was_futile = false;
-
-                    if (best > talpha) {
-                        talpha = best;
-                    }
-                }
-
-                next_type = CutNode;
-#if MP
-            }
-#endif /* MP */
-        }
-    }
-
-#if MP
-
-    /*
-     * Now search all moves which were ON_EVALUATION in pass one.
-     */
-    for (unsigned int deferred_index =
-             sd->deferred_heap->current_section->start;
-         deferred_index < sd->deferred_heap->current_section->end;
-         deferred_index += 2) {
-
-        move = sd->deferred_heap->data[deferred_index];
-        int next_depth =
-            sd->deferred_heap->data[deferred_index + 1] - DEFERRED_DEPTH_OFFSET;
-
-        dbase_do_move(p, move);
-
-        tmp = -search_negascout(sd, -talpha - 1, -talpha, next_depth, next_type,
-                                0);
-
-        if (tmp == ON_EVALUATION) {
-            printf("Oops...\n");
-        }
-
-        if (tmp > talpha && tmp < beta) {
-            tmp = -search_negascout(sd, -beta, -talpha, next_depth,
-                                    node_type == PVNode ? PVNode : AllNode, 0);
+            tmp = -search_negascout(sd, -beta, -talpha, next_depth, next_type);
         }
 
         dbase_undo_move(p, move);
+
+        if (AbortSearch)
+            goto EXIT;
 
         /*
          * beta cutoff, enter move in Killer/Countermove table
@@ -1071,9 +1056,10 @@ static int search_negascout(struct SearchData *sd, int alpha, int beta,
         if (tmp >= beta) {
             if (!(move & M_TACTICAL)) {
                 next_put_killer(sd, move);
-                sd->counterTab[p->turn][lmove & 4095] = move;
+                sd->counter_tab[p->turn][lmove & 4095] = move;
             }
             search_store_result(sd, tmp, alpha, beta, move, depth, threat);
+            bestm = move;
             best = tmp;
             goto EXIT;
         }
@@ -1094,7 +1080,6 @@ static int search_negascout(struct SearchData *sd, int alpha, int beta,
 
         next_type = CutNode;
     }
-#endif /* MP */
 
     /*
      * If we get here, no legal move was found.
@@ -1114,6 +1099,40 @@ static int search_negascout(struct SearchData *sd, int alpha, int beta,
 
 EXIT:
 
+#ifdef FORENSICS
+    unsigned long nodes_per_position =
+        sd->nodes_cnt + sd->qnodes_cnt - nodes_at_start;
+
+    if (outlier_is_outlier(nodes_per_position) && sd->ply > 1 &&
+        nodes_per_position > 500000 && best >= beta && moves_tried > 1 &&
+        st->st_generated != HashMove) {
+        // dbase_show_position(p);
+        search_print_moves_leading_to_position(sd);
+
+        char best_move[16] = "<null>";
+
+        if (bestm != M_NONE && bestm != M_NULL) {
+            dbase_san(p, bestm, best_move);
+        }
+
+        print(1, "... %s    \n", best_move);
+
+        const char *result = "in-window";
+
+        if (best >= beta) {
+            result = "fail-high";
+        } else if (best <= alpha) {
+            result = "fail-low";
+        }
+
+        print(1,
+              "Outlier position detected at ply=%d depth=%d result=%s best=%d "
+              "moves_tried: %u phase: %s nodes=%lu\n",
+              sd->ply, depth, result, best, moves_tried,
+              search_phase_names[st->st_generated], nodes_per_position);
+    }
+#endif
+
     if (node_type == PVNode) {
         sd->pv_save[sd->ply] = bestm;
     }
@@ -1125,7 +1144,7 @@ EXIT:
 /**
  * print the SAN of a move prefixed by the move number.
  */
-static char *search_numbered_san(struct Position *p, int move, char *buffer,
+static char *search_numbered_san(Position *p, int move, char *buffer,
                                  size_t len) {
     char san_buffer[16];
     if (p->turn == White)
@@ -1139,16 +1158,16 @@ static char *search_numbered_san(struct Position *p, int move, char *buffer,
 }
 
 /*
- * cmd_analyze the hashtable to find the principal variation.
+ * Analyze the hashtable to find the principal variation.
  */
 
-static void search_analysis_loop(struct Position *p, int depth) {
+static void search_analysis_loop(Position *p, int depth) {
     move_t move;
     bool dummy = false;
     int score;
 
 #if MP
-    if (ht_probe(p->hkey, &score, 0, &move, &dummy, 0, 0, NULL) == Useless)
+    if (ht_probe(p->hkey, &score, 0, &move, &dummy, 0, NULL) == Useless)
         return;
 #else
     if (ht_probe(p->hkey, &score, 0, &move, &dummy, 0) == Useless)
@@ -1177,7 +1196,7 @@ static void search_analysis_loop(struct Position *p, int depth) {
             return;
         }
 
-        char *san = dbase_san(p, move, buffer);
+        const char *san = dbase_san(p, move, buffer);
         strcat(BestLine, san);
         strcat(BestLine, " ");
         strcat(ShortBestLine, san);
@@ -1199,7 +1218,7 @@ static void search_analysis_loop(struct Position *p, int depth) {
     }
 }
 
-static void search_analyze_ht(struct Position *p, move_t move) {
+static void search_analyze_ht(Position *p, move_t move) {
     search_numbered_san(p, move, BestLine, sizeof(BestLine));
     strcat(BestLine, " ");
     char san_buffer[16];
@@ -1213,17 +1232,26 @@ static void search_analyze_ht(struct Position *p, move_t move) {
 /**
  * Initialize the search variables.
  */
-static void search_init(struct SearchData *sd) {
+static void search_init(SearchData *sd) {
     sd->ply = 0;
     sd->nodes_cnt = sd->qnodes_cnt = sd->check_nodes_cnt = 0;
     RCExt = ChkExt = DiscExt = DblExt = SingExt = PPExt = ZZExt = 0;
+    NMTry = NMCut = 0;
     PrintOK = (SearchMode == Analyzing) ? true : false;
     DoneAtRoot = false;
     EGTBProbe = EGTBProbeSucc = 0;
 
+#ifdef DEBUG_HISTORY
+    history_max = history_min = 0;
+#endif
+
     /* Initialize scoring tables */
 
-    HTry = HHit = PTry = PHit = STry = SHit = 0;
+    HTry = HHit = STry = SHit = 0;
+
+#ifdef FORENSICS
+    outlier_reset();
+#endif
 }
 
 // Marcin Ciura's gap sequence for shell sort
@@ -1270,20 +1298,17 @@ static void *search_iterate_int(void *x) {
     unsigned long nodes[256];
     int last = 0;
     double elapsed;
-    struct SearchData *sd = x;
-    struct Position *p;
+    SearchData *sd = x;
+    Position *p;
     bool any_pv_printed = false;
     bool pv_valid = false;
 
-    if (!sd->master) {
-        usleep((useconds_t)(50 + 100 * random_double()));
-    }
     p = sd->position;
 
     search_init(sd);
-    sd->nrootmoves = (uint16_t)dbase_legal_moves(p, sd->heap);
+    sd->nrootmoves = (uint16_t)dbase_legal_moves(p, sd->moves_heap);
 
-    move_t *mvs = sd->heap->data + sd->heap->current_section->start;
+    move_t *mvs = sd->moves_heap->data + sd->moves_heap->current_section->start;
 
     sd->best_score = p->material[p->turn] - p->material[OPP(p->turn)];
 
@@ -1302,7 +1327,6 @@ static void *search_iterate_int(void *x) {
             int tmp;
             int next_depth = (sd->depth - 2) * OnePly;
             move_t move = mvs[sd->movenum];
-            bool is_alternate = !is_pv && move == sd->alternate_move;
 
             nodes[sd->movenum] = sd->nodes_cnt;
 
@@ -1323,18 +1347,8 @@ static void *search_iterate_int(void *x) {
                 next_depth += ExtendInCheck;
 
             if (next_depth >= 0) {
-                int effective_alpha =
-                    is_alternate ? (alpha - ALTERNATE_DELTA) : alpha;
-#if MP
-                tmp = -search_negascout(sd, -beta, -effective_alpha, next_depth,
-                                        is_pv ? PVNode : CutNode, 0);
-#else
-                tmp = -search_negascout(sd, -beta, -effective_alpha, next_depth,
+                tmp = -search_negascout(sd, -beta, -alpha, next_depth,
                                         is_pv ? PVNode : CutNode);
-#endif
-                if (is_alternate) {
-                    sd->alternate_score = tmp;
-                }
             } else {
                 tmp = -search_quies(sd, -beta, -alpha, 0);
             }
@@ -1367,13 +1381,8 @@ static void *search_iterate_int(void *x) {
 
                 dbase_do_move(p, move);
                 if (next_depth >= 0) {
-#if MP
-                    tmp = -search_negascout(sd, -beta, -alpha, next_depth,
-                                            PVNode, 0);
-#else
                     tmp = -search_negascout(sd, -beta, -alpha, next_depth,
                                             PVNode);
-#endif
                 } else {
                     tmp = -search_quies(sd, -beta, -alpha, 0);
                 }
@@ -1387,13 +1396,8 @@ static void *search_iterate_int(void *x) {
 
                     dbase_do_move(p, move);
                     if (next_depth >= 0) {
-#if MP
-                        tmp = -search_negascout(sd, -beta, -alpha, next_depth,
-                                                PVNode, 0);
-#else
                         tmp = -search_negascout(sd, -beta, -alpha, next_depth,
                                                 PVNode);
-#endif
                     } else {
                         tmp = -search_quies(sd, -beta, -alpha, 0);
                     }
@@ -1444,13 +1448,8 @@ static void *search_iterate_int(void *x) {
 
                 dbase_do_move(p, move);
                 if (next_depth >= 0) {
-#if MP
-                    tmp = -search_negascout(sd, -beta, -alpha, next_depth,
-                                            PVNode, 0);
-#else
                     tmp = -search_negascout(sd, -beta, -alpha, next_depth,
                                             PVNode);
-#endif
                 } else {
                     tmp = -search_quies(sd, -beta, -alpha, 0);
                 }
@@ -1464,13 +1463,8 @@ static void *search_iterate_int(void *x) {
 
                     dbase_do_move(p, move);
                     if (next_depth >= 0) {
-#if MP
-                        tmp = -search_negascout(sd, -beta, -alpha, next_depth,
-                                                PVNode, 0);
-#else
                         tmp = -search_negascout(sd, -beta, -alpha, next_depth,
                                                 PVNode);
-#endif
                     } else {
                         tmp = -search_quies(sd, -beta, -alpha, 0);
                     }
@@ -1501,10 +1495,9 @@ static void *search_iterate_int(void *x) {
                              BestLine);
 
                     if (PrintOK) {
-                        searchio_output(
-                            sd->depth, CurTime - StartTime,
-                            (p->turn) ? -sd->best_score : sd->best_score,
-                            BestLine, sd->nodes_cnt + sd->qnodes_cnt);
+                        searchio_output(sd->depth, CurTime - StartTime,
+                                        sd->best_score, BestLine,
+                                        sd->nodes_cnt + sd->qnodes_cnt);
 
                         any_pv_printed = true;
                     }
@@ -1526,11 +1519,11 @@ static void *search_iterate_int(void *x) {
             }
         }
 
-        if (sd->master && (PrintOK || (sd->depth > MateDepth &&
-                                       (sd->best_score < -CMLIMIT ||
-                                        sd->best_score > CMLIMIT)))) {
-            searchio_output(sd->depth, CurTime - StartTime,
-                            (p->turn) ? -sd->best_score : sd->best_score,
+        if (sd->master &&
+            (PrintOK ||
+             (sd->depth > search_mate_depth(sd->best_score) &&
+              (sd->best_score < -CMLIMIT || sd->best_score > CMLIMIT)))) {
+            searchio_output(sd->depth, CurTime - StartTime, sd->best_score,
                             BestLine, sd->nodes_cnt + sd->qnodes_cnt);
 
             any_pv_printed = true;
@@ -1538,19 +1531,30 @@ static void *search_iterate_int(void *x) {
 
         if (sd->best_score < -CMLIMIT || sd->best_score > CMLIMIT) {
             if (last > CMLIMIT && sd->best_score >= last &&
-                sd->depth > MateDepth) {
+                sd->depth > search_mate_depth(sd->best_score)) {
                 if (SearchMode == Searching)
                     break;
                 else
                     DoneAtRoot = true;
             }
             if (SearchMode == Searching && last < CMLIMIT &&
-                sd->best_score <= last && sd->depth > MateDepth)
+                sd->best_score <= last &&
+                sd->depth > search_mate_depth(sd->best_score))
                 break;
             last = sd->best_score;
         }
 
         NeedTime = false;
+
+#if MP
+        /* Randomly shuffle moves for helper threads */
+        if (!sd->master) {
+            for (int i = 0; i < sd->nrootmoves; i++) {
+                nodes[i] = (unsigned long)random64_context(&p->random_context);
+            }
+        }
+#endif
+
         search_resort_moves_list(sd->nrootmoves, mvs, nodes);
 
         /*
@@ -1614,8 +1618,7 @@ final:
     if (sd->master) {
         if (pv_valid && !any_pv_printed) {
             // Make sure there is a PV printed
-            searchio_output(sd->depth, CurTime - StartTime,
-                            (p->turn) ? -sd->best_score : sd->best_score,
+            searchio_output(sd->depth, CurTime - StartTime, sd->best_score,
                             BestLine, sd->nodes_cnt + sd->qnodes_cnt);
         }
 
@@ -1630,27 +1633,25 @@ final:
               elapsed, utils_format_count(nps, buf2, sizeof(buf2)));
 
         print(2,
-              "Extensions: Check: %s  DblChk: %s  DiscChk: %s  SingReply: %s\n"
-              "            Recapture: %s   Passed Pawn: %s   Zugzwang: %s\n",
+              "Extensions: Check: %s  SingReply: %s  Recapture: %s\n"
+              "            Passed Pawn: %s  Zugzwang: %s\n",
               utils_format_count(ChkExt, buf1, sizeof(buf1)),
-              utils_format_count(DblExt, buf2, sizeof(buf2)),
-              utils_format_count(DiscExt, buf3, sizeof(buf3)),
               utils_format_count(SingExt, buf4, sizeof(buf4)),
               utils_format_count(RCExt, buf5, sizeof(buf5)),
               utils_format_count(PPExt, buf6, sizeof(buf6)),
               utils_format_count(ZZExt, buf7, sizeof(buf7)));
 
-        print(2,
-              "Hashing: Trans: %s/%s = %d %%   Pawn: %s/%s = %d %%\n"
-              "         Eval: %s/%s = %d %%\n",
+        print(2, "Selectivity: Null Move: %s / %s = %d %%\n",
+              utils_format_count(NMCut, buf1, sizeof(buf1)),
+              utils_format_count(NMTry, buf2, sizeof(buf2)),
+              utils_percentage(NMCut, NMTry));
+
+        print(2, "Hashing: Trans: %s/%s = %d %%  Eval: %s/%s = %d %%\n",
               utils_format_count(HHit, buf1, sizeof(buf1)),
               utils_format_count(HTry, buf2, sizeof(buf2)),
               utils_percentage(HHit, HTry),
-              utils_format_count(PHit, buf3, sizeof(buf3)),
-              utils_format_count(PTry, buf4, sizeof(buf4)),
-              utils_percentage(PHit, PTry),
-              utils_format_count(SHit, buf5, sizeof(buf5)),
-              utils_format_count(STry, buf6, sizeof(buf6)),
+              utils_format_count(SHit, buf3, sizeof(buf3)),
+              utils_format_count(STry, buf4, sizeof(buf4)),
               utils_percentage(SHit, STry));
 
         if (EGTBProbe != 0) {
@@ -1662,7 +1663,7 @@ final:
         ht_show_statistics();
 
         if (EvalLog || SelfPlayMode) {
-            int static_evaluation = eval_position(p);
+            int static_evaluation = nn_evaluate_position(p);
             int eval_diff = ABS(sd->best_score - static_evaluation);
 
             if (eval_diff < bpd_log_eval_diff_threshold) {
@@ -1711,7 +1712,7 @@ void search_stop_helpers(void) {
  * In parallel search start up all helper threads
  */
 
-static void search_start_helpers(struct Position *p) {
+static void search_start_helpers(Position *p) {
 #if HAVE_LIBPTHREAD
     pthread_attr_t attr;
     int nthread;
@@ -1733,7 +1734,7 @@ static void search_start_helpers(struct Position *p) {
      */
 
     for (nthread = 0; nthread < (NumberOfCPUs - 1); nthread++) {
-        struct SearchData *sd = next_create_data(dbase_clone_position(p));
+        SearchData *sd = next_create_data(dbase_clone_position(p));
         sd->master = false;
         pthread_create(tids + nthread, &attr, &search_iterate_int, sd);
     }
@@ -1743,20 +1744,10 @@ static void search_start_helpers(struct Position *p) {
 
 #endif /* MP */
 
-/**
- * The basic root iteration procedure.
- *
- * Parameters:
- *  p: the position to search
- *  score_ptr: pointer to return the root score in
- *  alternate_move: an alternate move to search
- *  alternate_score_ptr: a pointer to return the alternate score in
- */
-int search_iterate(struct Position *p, int *score_ptr, move_t alternate_move,
-                   int *alternate_score_ptr) {
+int search_iterate(Position *p) {
     float soft, hard;
     int cnt;
-    struct SearchData *sd;
+    SearchData *sd;
 
     FHTime = 0;
 
@@ -1798,7 +1789,7 @@ int search_iterate(struct Position *p, int *score_ptr, move_t alternate_move,
     SoftLimit2 = StartTime + (int)(85 * soft);
     HardLimit = StartTime + (int)(hard * ONE_SECOND);
 
-    eval_init(p);
+    nn_eval_init(p);
     ht_age();
     searchio_header();
 
@@ -1808,17 +1799,9 @@ int search_iterate(struct Position *p, int *score_ptr, move_t alternate_move,
 
     sd = next_create_data(p);
     sd->master = true;
-    sd->alternate_move = alternate_move;
     search_iterate_int(sd);
 
     move_t best_move = sd->best_move;
-    if (score_ptr != NULL) {
-        *score_ptr = sd->best_score;
-    }
-
-    if (alternate_move != M_NONE && alternate_score_ptr != NULL) {
-        *alternate_score_ptr = sd->alternate_score;
-    }
 
     next_free_data(sd);
 
@@ -1832,9 +1815,8 @@ int search_iterate(struct Position *p, int *score_ptr, move_t alternate_move,
 /**
  * Search the root node.
  */
-void search_root(struct Position *p) {
+void search_root(Position *p) {
     move_t move = M_NONE;
-    struct Position *q;
 
     SearchMode = Searching;
 
@@ -1853,8 +1835,8 @@ void search_root(struct Position *p) {
     }
 
     if (move == M_NONE) {
-        q = dbase_clone_position(p);
-        move = search_iterate(q, NULL, M_NONE, NULL);
+        Position *q = dbase_clone_position(p);
+        move = search_iterate(q);
         dbase_free_position(q);
     }
 
@@ -1877,37 +1859,18 @@ void search_root(struct Position *p) {
 }
 
 /**
- * Do a quiescence search only. Returns the score.
- */
-int search_quiescence(struct Position *p) {
-    struct SearchData *sd;
-
-    eval_init(p);
-    MaxDepth = MAX_TREE_SIZE - 1;
-
-    sd = next_create_data(p);
-    sd->master = true;
-    search_init(sd);
-
-    int score = search_quies(sd, -INF, INF, 0);
-    next_free_data(sd);
-
-    return score;
-}
-
-/**
  * Implements the permanent brain.
  */
-pb_result_t search_permanent_brain(struct Position *p) {
+pb_result_t search_permanent_brain(Position *p) {
     if (!dbase_legal_move(p, PBMove)) {
-        struct Position *q;
+        Position *q;
 
         q = dbase_clone_position(p);
         SearchMode = Puzzling;
         PBAltMove = M_NONE;
 
         print(2, "Puzzling over a move to ponder on...\n");
-        PBMove = search_iterate(q, NULL, M_NONE, NULL);
+        PBMove = search_iterate(q);
         dbase_free_position(q);
 
         if (SearchMode == Interrupted) {
@@ -1927,7 +1890,7 @@ pb_result_t search_permanent_brain(struct Position *p) {
 
     if (dbase_legal_move(p, PBMove)) {
         move_t move = M_NONE;
-        struct Position *q;
+        Position *q;
         bool inbook = false;
         char san_buffer[16];
 
@@ -1954,7 +1917,7 @@ pb_result_t search_permanent_brain(struct Position *p) {
         SearchMode = Pondering;
 
         if (!inbook) {
-            move = search_iterate(q, NULL, M_NONE, NULL);
+            move = search_iterate(q);
         }
 
         dbase_free_position(q);
@@ -1987,7 +1950,7 @@ pb_result_t search_permanent_brain(struct Position *p) {
             dbase_do_move(p, move);
 
             return PB_HIT;
-        } else if (!PBHit && PBAltMove != M_NONE) {
+        } else if (PBAltMove != M_NONE) {
             print(2, "PB not Hit! Alternate move is %s\n",
                   dbase_san(p, PBAltMove, san_buffer));
 
@@ -2003,13 +1966,13 @@ pb_result_t search_permanent_brain(struct Position *p) {
 /**
  * Analysis mode for xboard.
  */
-void search_analysis(struct Position *p) {
-    struct Position *q;
+void search_analysis(const Position *p) {
+    Position *q;
 
     SearchMode = Analyzing;
 
     q = dbase_clone_position(p);
-    search_iterate(q, NULL, M_NONE, NULL);
+    search_iterate(q);
     dbase_free_position(q);
 }
 

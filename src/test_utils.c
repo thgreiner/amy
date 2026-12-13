@@ -32,69 +32,88 @@
 #include <assert.h>
 #include <string.h>
 
+#include "search.h"
 #include "test_utils.h"
+#include "tests.h"
 #include "utils.h"
 
 static void test_strip_null(void) { assert(utils_strip(NULL) == NULL); }
 
 static void test_strip_empty(void) {
     char buf[] = "";
-    char *result = utils_strip(buf);
+    const char *result = utils_strip(buf);
     assert(result == buf);
     assert(result[0] == 0);
 }
 
 static void test_strip_only_whitespace(void) {
     char buf[] = "   \t  ";
-    char *result = utils_strip(buf);
+    const char *result = utils_strip(buf);
     assert(result != NULL);
     assert(result[0] == 0);
 }
 
 static void test_strip_leading_and_trailing_spaces(void) {
     char buf[] = "   hello world   ";
-    char *result = utils_strip(buf);
+    const char *result = utils_strip(buf);
     assert(!strcmp(result, "hello world"));
 }
 
 static void test_strip_leading_only(void) {
     char buf[] = "    hello";
-    char *result = utils_strip(buf);
+    const char *result = utils_strip(buf);
     assert(!strcmp(result, "hello"));
 }
 
 static void test_strip_trailing_only(void) {
     char buf[] = "hello    ";
-    char *result = utils_strip(buf);
+    const char *result = utils_strip(buf);
     assert(!strcmp(result, "hello"));
 }
 
 static void test_strip_mixed_whitespace(void) {
     char buf[] = "\t\n\r  value \t\n";
-    char *result = utils_strip(buf);
+    const char *result = utils_strip(buf);
     assert(!strcmp(result, "value"));
 }
 
 static void test_strip_preserves_internal_whitespace(void) {
     char buf[] = "  a b\tc  ";
-    char *result = utils_strip(buf);
+    const char *result = utils_strip(buf);
     assert(!strcmp(result, "a b\tc"));
 }
 
 static void test_strip_single_char(void) {
     char buf[] = " x ";
-    char *result = utils_strip(buf);
+    const char *result = utils_strip(buf);
     assert(!strcmp(result, "x"));
 }
 
+static void test_xboard_score_normal(void) {
+    assert(utils_score_to_xboard(0) == 0);
+    assert(utils_score_to_xboard(1234) == 123);
+    assert(utils_score_to_xboard(-2500) == -250);
+    assert(utils_score_to_xboard(CMLIMIT - 1) == 9999);
+    assert(utils_score_to_xboard(-CMLIMIT + 1) == -9999);
+}
+
+static void test_xboard_score_mate(void) {
+    assert(utils_score_to_xboard(INF - 1) == 100001);
+    assert(utils_score_to_xboard(INF - 5) == 100003);
+    assert(utils_score_to_xboard(-INF + 2) == -100001);
+    assert(utils_score_to_xboard(-INF) == -100000);
+}
+
 void test_all_utils(void) {
-    test_strip_null();
-    test_strip_empty();
-    test_strip_only_whitespace();
-    test_strip_leading_and_trailing_spaces();
-    test_strip_leading_only();
-    test_strip_trailing_only();
-    test_strip_mixed_whitespace();
-    test_strip_preserves_internal_whitespace();
-    test_strip_single_char();
+    RUN_TEST(test_strip_null);
+    RUN_TEST(test_strip_empty);
+    RUN_TEST(test_strip_only_whitespace);
+    RUN_TEST(test_strip_leading_and_trailing_spaces);
+    RUN_TEST(test_strip_leading_only);
+    RUN_TEST(test_strip_trailing_only);
+    RUN_TEST(test_strip_mixed_whitespace);
+    RUN_TEST(test_strip_preserves_internal_whitespace);
+    RUN_TEST(test_strip_single_char);
+    RUN_TEST(test_xboard_score_normal);
+    RUN_TEST(test_xboard_score_mate);
 }

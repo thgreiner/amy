@@ -35,25 +35,29 @@
 
 #include <string.h>
 
+#include "attack_map.h"
 #include "bookup.h"
 #include "bpd.h"
-#include "evaluation.h"
-#include "evaluation_config.h"
 #include "hashtable.h"
 #include "init.h"
 #include "learn.h"
 #include "movedata.h"
+#include "neural_net.h"
 #include "probe.h"
 #include "random.h"
 #include "recog.h"
 #include "search.h"
 #include "state_machine.h"
-#include "test_blunder.h"
+#include "test_attack_map.h"
 #include "test_bpd.h"
 #include "test_dbase.h"
+#include "test_intset.h"
+#include "test_neural_net.h"
+#include "test_next.h"
+#include "test_nn_extract.h"
 #include "test_pgn_write.h"
+#include "test_running_average.h"
 #include "test_utils.h"
-#include "test_yaml.h"
 #include "utils.h"
 
 static char CopyrightNotice[] =
@@ -66,14 +70,16 @@ static char CopyrightNotice[] =
 
 static char EGTBPath[1024] = "TB";
 
-static char *ConfigFileName = NULL;
-
 static void main_run_tests(void) {
-    test_all_blunder();
-    test_all_yaml();
+    test_all_attack_map();
     test_all_dbase();
+    test_all_intset();
     test_all_bpd();
+    test_all_neural_net();
+    test_all_next();
+    test_all_nn_extract();
     test_all_pgn_write();
+    test_all_running_average();
     test_all_utils();
     print(0, "All tests passed.\n");
 }
@@ -86,13 +92,6 @@ static void main_process_options(int argc, char *argv[]) {
             i++;
             if (i < argc) {
                 ht_guess_sizes(argv[i]);
-            }
-        }
-
-        if (!strcmp(argv[i], "-conf")) {
-            i++;
-            if (i < argc) {
-                ConfigFileName = argv[i];
             }
         }
 
@@ -130,7 +129,7 @@ static void main_process_rc_file(void) {
 
     while (fgets(buf, 1023, rcFile)) {
         char *x = buf;
-        char *key, *value;
+        const char *key, *value;
 
         if (buf[0] == '#')
             continue;
@@ -181,6 +180,23 @@ static void main_show_version(void) {
 #endif
 }
 
+static void load_net(void) {
+    const char *file_name;
+    NnLoadWeightsResult result = nn_read_weights(&file_name);
+
+    if (result == NN_LWR_OK) {
+        char buffer[128];
+        print(0, "Net is \"%s\", loaded from '%s'.\n\n",
+              nn_net_name(buffer, sizeof(buffer)), file_name);
+    } else if (result == NN_LWR_FILE_NOT_FOUND) {
+        print(0, "No net found.\n\n");
+    } else {
+        char buffer[128];
+        print(0, "Couldn't load net from %s: %s\n\n", file_name,
+              nn_result_to_string(result, buffer, sizeof(buffer)));
+    }
+}
+
 int main(int argc, char *argv[]) {
 #if HAVE_SETBUF
     setbuf(stdin, NULL);
@@ -192,6 +208,7 @@ int main(int argc, char *argv[]) {
 
     init_all();
     ht_init();
+    am_init_indexes();
 
     /*
      * Process rc file first, then command line options. This way command
@@ -203,9 +220,7 @@ int main(int argc, char *argv[]) {
 
     main_show_version();
 
-    if (ConfigFileName) {
-        eval_config_load(ConfigFileName);
-    }
+    load_net();
 
     ht_allocate();
     probe_init(EGTBPath);

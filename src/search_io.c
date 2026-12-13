@@ -33,6 +33,7 @@
  * search_io.c - output search results
  */
 
+#include "search.h"
 #include "state_machine.h"
 #include "utils.h"
 #include <stddef.h>
@@ -40,7 +41,7 @@
 
 #define PV_BUFFER_SIZE 512
 
-static void searchio_print_pv(char *pv) {
+static void searchio_print_pv(const char *pv) {
     char PVBuffer[512];
     char *x;
     size_t len = 21;
@@ -73,7 +74,7 @@ void searchio_header(void) {
     print(1, "It    Time   Score  principal Variation\n");
 }
 
-void searchio_output(int depth, unsigned long time, int score, char *line,
+void searchio_output(int depth, unsigned long time, int score, const char *line,
                      unsigned long nodes) {
     char time_as_text[16];
     char score_as_text[16];
@@ -85,13 +86,7 @@ void searchio_output(int depth, unsigned long time, int score, char *line,
 
     if (PostMode) {
         char *short_line = strdup(line);
-        int s = score / 10;
-
-        if (s >= 9999) {
-            s = 9999;
-        } else if (s <= -9999) {
-            s = -9999;
-        }
+        int s = utils_score_to_xboard(score);
 
         if (short_line) {
             if (strlen(short_line) > 80) {

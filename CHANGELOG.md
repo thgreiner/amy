@@ -2,8 +2,45 @@
 
 ## [0.9.8]
 
-* Use R/W-locks instead of mutexes for hashtables
-* All configuration parameters can be read from/written to file
+* Replace the classical heuristic evaluation with a quantized neural
+  network (NNUE): 256-wide accumulator network with king-bucketed
+  piece framing, pawn pair features, attack and defend map features
+  (per attacker/defender piece-type planes),
+  and 8 per-game-phase hidden/output branches (selected by total piece
+  count of knights, bishops, rooks, and queens of both sides)
+* New `amy.net` weights file format in `nets/` with per-layer
+  int8/int16/int32 quantization and optional LZAV compression
+  (`amy.net.z`); a retrained network is required. The engine announces
+  the active network to the GUI via `feature myname`
+* Remove the classical evaluation, its parameter configuration
+  (`conf`, `conf-save`, `-conf`) and the YAML parser
+* Training pipeline support: log root position evaluations to
+  `evaluation_log.bin` (new `evallog` rc option, binary BPD format,
+  now including the game result), new `bpd-test` command and
+  `bpd_stats` tool for the same format, `nn_crosscheck` tool and
+  `nn_extract` library to verify and reproduce feature generation
+  against the Python reference, Python training code imported from
+  `amy-training-nnue` into `training-mlx/`
+* New `self` command: play N games of selfplay, appended to
+  `selfplay.pgn`
+* New `fuzz` rc option: adds randomness to book move selection,
+  evaluation and search
+* Search: rework history scoring (gravity, int16 values, malus for
+  history moves, low ply history), reduce extensions, simplify null
+  move, use thread-specific random state, track MaxPos per side from
+  a running average of evaluation variance
+* Xboard protocol: replace the obsolete `edit` command with
+  `setboard`, answer `protover` with a feature handshake, implement
+  `ping`/`pong`, report mate scores on the +/-100000 scale
+* Hashtables: use R/W-locks instead of mutexes, store the full
+  position key in entries, fix CPU time increment in MP mode
+* Use linenoise for interactive line editing on POSIX systems
+* New logo
+* Bug fix: xboard mode
+* Bug fix: interposition generation in evasions (`next_evasion`);
+  add shallow perft test covering the move generators
+* Convert eco.pgn to UTF-8
+* Remove obsolete `--with-dbpath` (rocksdb) configure option
 
 
 ## [0.9.7] 2025-01-08
@@ -117,4 +154,3 @@
 * New time allocation strategy
 * Changes to book handling
 * Several minor changes to the evaluation function
-

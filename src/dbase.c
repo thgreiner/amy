@@ -36,14 +36,18 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "attack_map.h"
 #include "bitboard.h"
 #include "dbase.h"
 #include "hashtable.h"
 #include "heap.h"
 #include "init.h"
 #include "inline.h"
+#include "intset.h"
 #include "magic.h"
 #include "mates.h"
+#include "neural_net.h"
+#include "random.h"
 #include "recog.h"
 #include "safe_malloc.h"
 #include "swap.h"
@@ -78,18 +82,18 @@ const int8_t CastleMask[2][2] = {
 /* local prototypes
  */
 
-static void dbase_atk_set(struct Position *, Piece, Color, Square);
-static void dbase_atk_clr(struct Position *, Square);
-static void dbase_gain_attack(struct Position *, Square, Square);
-static void dbase_loose_attack(struct Position *, Square, Square);
-static void dbase_gain_attacks(struct Position *, Square);
-static void dbase_loose_attacks(struct Position *, Square);
+static void dbase_atk_set(Position *, Piece, Color, Square);
+static void dbase_atk_clr(Position *, Square);
+static void dbase_gain_attack(Position *, Square, Square);
+static void dbase_loose_attack(Position *, Square, Square);
+static void dbase_gain_attacks(Position *, Square);
+static void dbase_loose_attacks(Position *, Square);
 
 /*
  * Routines to up/downdate the global database
  */
 
-static void dbase_show_move_list(struct Position *p) {
+static void dbase_show_move_list(Position *p) {
     int ply;
     for (ply = 0; ply < p->ply; ply++) {
         int move = p->gameLog[ply].gl_Move;
@@ -97,7 +101,7 @@ static void dbase_show_move_list(struct Position *p) {
     }
 }
 
-static void dbase_panic(struct Position *p) {
+static void dbase_panic(Position *p) {
     dbase_show_position(p);
     dbase_show_move_list(p);
     fflush(stdout);
@@ -105,7 +109,7 @@ static void dbase_panic(struct Position *p) {
 }
 
 #ifdef DEBUG
-static void dbase_debug_engine(struct Position *p) {
+static void dbase_debug_engine(Position *p) {
     int kingSq = p->kingSq[White];
     int i, color;
     BitBoard temp;
@@ -169,8 +173,7 @@ static void dbase_debug_engine(struct Position *p) {
  * Generate attacks for a piece "type" of "color" on square "square"
  */
 
-static void dbase_atk_set(struct Position *p, Piece type, Color color,
-                          Square square) {
+static void dbase_atk_set(Position *p, Piece type, Color color, Square square) {
     BitBoard attacks;
 
     switch (type) {
@@ -207,7 +210,7 @@ static void dbase_atk_set(struct Position *p, Piece type, Color color,
     }
 }
 
-static void dbase_atk_clr(struct Position *p, Square square) {
+static void dbase_atk_clr(Position *p, Square square) {
     BitBoard tmp = p->atkTo[square];
     p->atkTo[square] = 0;
 
@@ -223,9 +226,8 @@ static void dbase_atk_clr(struct Position *p, Square square) {
  * been removed
  */
 
-static void dbase_gain_attack(struct Position *p, const Square from,
-                              const Square to) {
-    signed char *nsq = NextSQ[from];
+static void dbase_gain_attack(Position *p, const Square from, const Square to) {
+    const signed char *nsq = NextSQ[from];
     int sq = to;
     const BitBoard all = p->mask[0][0] | p->mask[1][0];
 
@@ -247,9 +249,9 @@ static void dbase_gain_attack(struct Position *p, const Square from,
  * onto "to"
  */
 
-static void dbase_loose_attack(struct Position *p, const Square from,
+static void dbase_loose_attack(Position *p, const Square from,
                                const Square to) {
-    signed char *nsq = NextSQ[from];
+    const signed char *nsq = NextSQ[from];
     int sq = to;
     const BitBoard all = p->mask[0][0] | p->mask[1][0];
 
@@ -271,12 +273,11 @@ static void dbase_loose_attack(struct Position *p, const Square from,
  * the piece on this square has been removed
  */
 
-static void dbase_gain_attacks(struct Position *p, Square to) {
+static void dbase_gain_attacks(Position *p, Square to) {
     BitBoard tmp = p->atkFr[to] & p->slidingPieces;
-    int i;
 
     while (tmp) {
-        i = bitboard_find_set_bit(tmp);
+        int i = bitboard_find_set_bit(tmp);
         tmp &= tmp - 1;
         dbase_gain_attack(p, i, to);
     }
@@ -287,12 +288,11 @@ static void dbase_gain_attacks(struct Position *p, Square to) {
  * a piece has been put onto this square
  */
 
-static void dbase_loose_attacks(struct Position *p, Square to) {
+static void dbase_loose_attacks(Position *p, Square to) {
     BitBoard tmp = p->atkFr[to] & p->slidingPieces;
-    int i;
 
     while (tmp) {
-        i = bitboard_find_set_bit(tmp);
+        int i = bitboard_find_set_bit(tmp);
         tmp &= tmp - 1;
         dbase_loose_attack(p, i, to);
     }
@@ -309,7 +309,7 @@ static inline bool is_sliding(Piece tp) { return tp >= Bishop && tp <= Queen; }
  * to move two pieces
  */
 
-static void dbase_do_castle(struct Position *p, move_t move) {
+static void dbase_do_castle(Position *p, move_t move) {
     int8_t from = M_FROM(move);
     int8_t to = M_TO(move);
     int8_t or = (move & M_SCASTLE) ? from + 3 : from - 4;
@@ -354,6 +354,10 @@ static void dbase_do_castle(struct Position *p, move_t move) {
     dbase_atk_set(p, Rook, p->turn, nr);
     p->kingSq[p->turn] = to;
 
+    nn_update_weights_for_piece(p, Rook, or, p->turn, false);
+    nn_update_weights_for_piece(p, Rook, nr, p->turn, true);
+    nn_update_weights_for_king(p, from);
+
     /* update hashkey */
     /* Das koennte ich vorher berechnen! Ist dann nur eine Anweisung! */
 
@@ -365,7 +369,7 @@ static void dbase_do_castle(struct Position *p, move_t move) {
  * Unmake a castle move
  */
 
-static void dbase_undo_castle(struct Position *p, move_t move) {
+static void dbase_undo_castle(Position *p, move_t move) {
     int8_t from = M_FROM(move);
     int8_t to = M_TO(move);
     int8_t or = (move & M_SCASTLE) ? from + 3 : from - 4;
@@ -408,6 +412,10 @@ static void dbase_undo_castle(struct Position *p, move_t move) {
     dbase_atk_set(p, King, p->turn, from);
     dbase_atk_set(p, Rook, p->turn, or);
     p->kingSq[p->turn] = from;
+
+    nn_update_weights_for_piece(p, Rook, nr, p->turn, false);
+    nn_update_weights_for_piece(p, Rook, or, p->turn, true);
+    nn_update_weights_for_king(p, to);
 }
 
 /*
@@ -415,7 +423,7 @@ static void dbase_undo_castle(struct Position *p, move_t move) {
  * updates the global database
  */
 
-void dbase_do_move(struct Position *p, move_t move) {
+void dbase_do_move(Position *p, move_t move) {
     int8_t from = M_FROM(move);
     int8_t to = M_TO(move);
     int8_t tp = TYPE(p->piece[from]);
@@ -424,7 +432,6 @@ void dbase_do_move(struct Position *p, move_t move) {
     p->actLog->gl_EnPassant = p->enPassant;
     p->actLog->gl_Castle = p->castle;
     p->actLog->gl_HashKey = p->hkey;
-    p->actLog->gl_PawnKey = p->pkey;
 
     if (move & M_CANY) {
         dbase_do_castle(p, move);
@@ -435,6 +442,8 @@ void dbase_do_move(struct Position *p, move_t move) {
 
         if (tp == King) {
             p->kingSq[p->turn] = to;
+        } else {
+            nn_update_weights_for_piece(p, tp, from, p->turn, false);
         }
 
         /* remove it from the board */
@@ -448,8 +457,6 @@ void dbase_do_move(struct Position *p, move_t move) {
 
         /* update hashkey */
         p->hkey ^= HashKeys[p->turn][tp][from];
-        if (tp == Pawn)
-            p->pkey ^= HashKeys[p->turn][Pawn][from];
 
         if (tp == King) {
             /* No more castling rights */
@@ -465,6 +472,7 @@ void dbase_do_move(struct Position *p, move_t move) {
 
             /* piece looses its attacks */
             dbase_atk_clr(p, to);
+            nn_update_weights_for_piece(p, sp, to, OPP(p->turn), false);
 
             /* remember type of captured piece */
             p->actLog->gl_Piece = p->piece[to];
@@ -474,10 +482,8 @@ void dbase_do_move(struct Position *p, move_t move) {
             if (is_sliding(sp))
                 bitboard_clr_bit(p->slidingPieces, to);
 
-            /* Update oppponents material and PawnCount */
+            /* Update oppponents material */
             p->material[OPP(p->turn)] -= Value[sp];
-            if (sp != Pawn)
-                p->nonPawn[OPP(p->turn)] -= Value[sp];
 
             /* update material signature */
             if (!(p->mask[OPP(p->turn)][sp])) {
@@ -486,8 +492,6 @@ void dbase_do_move(struct Position *p, move_t move) {
 
             /* update hashkey */
             p->hkey ^= HashKeys[OPP(p->turn)][sp][to];
-            if (sp == Pawn)
-                p->pkey ^= HashKeys[OPP(p->turn)][Pawn][to];
             if (to == (OPP(p->turn) == White ? h1 : h8)) {
                 p->castle &= ~(CastleMask[OPP(p->turn)][0]);
             }
@@ -499,6 +503,7 @@ void dbase_do_move(struct Position *p, move_t move) {
 
             /* piece looses its attacks */
             dbase_atk_clr(p, so);
+            nn_update_weights_for_piece(p, Pawn, so, OPP(p->turn), false);
 
             /* captured piece must be a pawn */
             p->actLog->gl_Piece = ((OPP(p->turn) == White) ? Pawn : -Pawn);
@@ -522,7 +527,6 @@ void dbase_do_move(struct Position *p, move_t move) {
 
             /* update hashkey */
             p->hkey ^= HashKeys[OPP(p->turn)][Pawn][so];
-            p->pkey ^= HashKeys[OPP(p->turn)][Pawn][so];
 
             /* re-calculate attacks through to-square */
             dbase_loose_attacks(p, to);
@@ -537,7 +541,6 @@ void dbase_do_move(struct Position *p, move_t move) {
 
             /* Update own material */
             p->material[p->turn] += Value[tp] - Value[Pawn];
-            p->nonPawn[p->turn] += Value[tp];
 
             if (!(p->mask[p->turn][Pawn])) {
                 p->material_signature[p->turn] &= ~SIGNATURE_BIT(Pawn);
@@ -554,12 +557,17 @@ void dbase_do_move(struct Position *p, move_t move) {
 
         /* piece gains its attacks */
         dbase_atk_set(p, tp, p->turn, to);
+        if (tp == King) {
+            nn_update_weights_for_king(p, from);
+        } else {
+            nn_update_weights_for_piece(p, tp, to, p->turn, true);
+        }
 
         /* update hashkey */
         p->hkey ^= HashKeys[p->turn][tp][to];
-        if (tp == Pawn)
-            p->pkey ^= HashKeys[p->turn][Pawn][to];
     }
+
+    // nn_validate_weights(p);
 
     /* Check if loss of castling rights */
     if (p->castle != p->actLog->gl_Castle) {
@@ -594,8 +602,7 @@ void dbase_do_move(struct Position *p, move_t move) {
     /* Grow gameLog if needed. */
     if (p->ply >= p->gameLogSize) {
         p->gameLogSize *= 2;
-        p->gameLog =
-            realloc(p->gameLog, sizeof(struct GameLog) * p->gameLogSize);
+        p->gameLog = realloc(p->gameLog, sizeof(GameLog) * p->gameLogSize);
         p->actLog = p->gameLog + p->ply;
     } else {
         p->actLog++;
@@ -613,7 +620,7 @@ void dbase_do_move(struct Position *p, move_t move) {
     p->hkey ^= STMKey;
 }
 
-void dbase_undo_move(struct Position *p, move_t move) {
+void dbase_undo_move(Position *p, move_t move) {
     int8_t from = M_FROM(move);
     int8_t to = M_TO(move);
     int8_t tp = TYPE(p->piece[to]);
@@ -633,6 +640,8 @@ void dbase_undo_move(struct Position *p, move_t move) {
 
         if (tp == King) {
             p->kingSq[p->turn] = from;
+        } else {
+            nn_update_weights_for_piece(p, tp, to, p->turn, false);
         }
 
         /* update masks */
@@ -644,7 +653,6 @@ void dbase_undo_move(struct Position *p, move_t move) {
         if (move & M_PROMOTION_MASK) {
             /* Update own material */
             p->material[p->turn] -= Value[tp] - Value[Pawn];
-            p->nonPawn[p->turn] -= Value[tp];
 
             /* update material signature */
             if (!(p->mask[p->turn][tp])) {
@@ -663,6 +671,7 @@ void dbase_undo_move(struct Position *p, move_t move) {
 
             /* piece gains its attacks */
             dbase_atk_set(p, TYPE(sp), OPP(p->turn), to);
+            nn_update_weights_for_piece(p, sp, to, OPP(p->turn), true);
 
             p->piece[to] = sp;
             sp = TYPE(sp);
@@ -671,10 +680,8 @@ void dbase_undo_move(struct Position *p, move_t move) {
             if (is_sliding(sp))
                 bitboard_set_bit(p->slidingPieces, to);
 
-            /* Update oppponents material and PawnCount */
+            /* Update oppponents material */
             p->material[OPP(p->turn)] += Value[sp];
-            if (sp != Pawn)
-                p->nonPawn[OPP(p->turn)] += Value[sp];
 
             /* update material signature */
             p->material_signature[OPP(p->turn)] |= SIGNATURE_BIT(sp);
@@ -683,6 +690,7 @@ void dbase_undo_move(struct Position *p, move_t move) {
 
             /* piece looses its attacks */
             dbase_atk_set(p, Pawn, OPP(p->turn), so);
+            nn_update_weights_for_piece(p, Pawn, so, OPP(p->turn), true);
 
             bitboard_set_bit(p->mask[OPP(p->turn)][0], so);
             bitboard_set_bit(p->mask[OPP(p->turn)][Pawn], so);
@@ -711,6 +719,11 @@ void dbase_undo_move(struct Position *p, move_t move) {
 
         /* re-calculate attacks through from-square */
         dbase_loose_attacks(p, from);
+        if (tp == King) {
+            nn_update_weights_for_king(p, to);
+        } else {
+            nn_update_weights_for_piece(p, tp, from, p->turn, true);
+        }
 
         /* put it on the board again */
         p->piece[from] = (p->turn == White) ? tp : -tp;
@@ -723,12 +736,13 @@ void dbase_undo_move(struct Position *p, move_t move) {
         dbase_atk_set(p, tp, p->turn, from);
     }
 
+    // nn_validate_weights(p);
+
     /* restore EnPassant and Castling */
     p->enPassant = p->actLog->gl_EnPassant;
     p->castle = p->actLog->gl_Castle;
 
     p->hkey = p->actLog->gl_HashKey;
-    p->pkey = p->actLog->gl_PawnKey;
 
     /*
     dbase_debug_engine(move);
@@ -739,7 +753,7 @@ void dbase_undo_move(struct Position *p, move_t move) {
  * Make a null move, i.e. swap the p->turn on the move
  */
 
-void dbase_do_null(struct Position *p) {
+void dbase_do_null(Position *p) {
     /* Update GameLog */
     p->actLog->gl_Move = M_NULL;
     p->actLog->gl_EnPassant = p->enPassant;
@@ -757,8 +771,7 @@ void dbase_do_null(struct Position *p) {
     /* Grow gameLog if needed. */
     if (p->ply >= p->gameLogSize) {
         p->gameLogSize *= 2;
-        p->gameLog =
-            realloc(p->gameLog, sizeof(struct GameLog) * p->gameLogSize);
+        p->gameLog = realloc(p->gameLog, sizeof(GameLog) * p->gameLogSize);
         p->actLog = p->gameLog + p->ply;
     } else {
         p->actLog++;
@@ -776,7 +789,7 @@ void dbase_do_null(struct Position *p) {
  * Unmake a null move
  */
 
-void dbase_undo_null(struct Position *p) {
+void dbase_undo_null(Position *p) {
     p->turn = OPP(p->turn);
 
     /* Decrement ActLog */
@@ -791,23 +804,21 @@ void dbase_undo_null(struct Position *p) {
  * Given the Masks and the p->piece[] array, recalculate all necessary data
  */
 
-void dbase_recalc_attacks(struct Position *p) {
-    int i;
+void dbase_recalc_attacks(Position *p) {
     BitBoard tmp;
 
-    for (i = 0; i < 64; i++) {
+    for (int i = 0; i < 64; i++) {
         p->atkTo[i] = p->atkFr[i] = 0;
     }
 
-    for (i = Pawn; i <= King; i++) {
+    for (int i = Pawn; i <= King; i++) {
         p->mask[White][i] = p->mask[Black][i] = 0;
     }
 
     p->slidingPieces = 0;
 
-    p->material[White] = p->material[Black] = p->nonPawn[White] =
-        p->nonPawn[Black] = p->material_signature[White] =
-            p->material_signature[Black] = p->hkey = p->pkey = 0;
+    p->material[White] = p->material[Black] = p->material_signature[White] =
+        p->material_signature[Black] = p->hkey = 0;
 
     tmp = p->mask[White][0];
     while (tmp) {
@@ -819,11 +830,6 @@ void dbase_recalc_attacks(struct Position *p) {
             bitboard_set_bit(p->slidingPieces, i);
         p->material[White] += Value[pc];
         p->hkey ^= HashKeys[White][pc][i];
-        if (pc != Pawn)
-            p->nonPawn[White] += Value[pc];
-        else {
-            p->pkey ^= HashKeys[White][Pawn][i];
-        }
 
         if (pc != King) {
             p->material_signature[White] |= SIGNATURE_BIT(pc);
@@ -840,11 +846,6 @@ void dbase_recalc_attacks(struct Position *p) {
             bitboard_set_bit(p->slidingPieces, i);
         p->material[Black] += Value[pc];
         p->hkey ^= HashKeys[Black][pc][i];
-        if (pc != Pawn)
-            p->nonPawn[Black] += Value[pc];
-        else {
-            p->pkey ^= HashKeys[Black][Pawn][i];
-        }
 
         if (pc != King) {
             p->material_signature[Black] |= SIGNATURE_BIT(pc);
@@ -880,7 +881,7 @@ void dbase_recalc_attacks(struct Position *p) {
 /*
  * Generate all capturing moves to a square "square"
  */
-void dbase_gen_to(struct Position *p, Square square, heap_t heap) {
+void dbase_gen_to(const Position *p, Square square, heap_t heap) {
     BitBoard tmp = p->atkFr[square] & p->mask[p->turn][0];
 
     while (tmp) {
@@ -900,7 +901,7 @@ void dbase_gen_to(struct Position *p, Square square, heap_t heap) {
     }
 }
 
-void dbase_gen_enpas(struct Position *p, heap_t heap) {
+void dbase_gen_enpas(const Position *p, heap_t heap) {
     BitBoard tmp;
 
     if (!p->enPassant)
@@ -918,7 +919,7 @@ void dbase_gen_enpas(struct Position *p, heap_t heap) {
  * Generate all non-capturing moves from "square"
  */
 
-void dbase_gen_from(struct Position *p, Square square, heap_t heap) {
+void dbase_gen_from(const Position *p, Square square, heap_t heap) {
     if (TYPE(p->piece[square]) != Pawn) {
         BitBoard tmp;
 
@@ -975,7 +976,7 @@ void dbase_gen_from(struct Position *p, Square square, heap_t heap) {
  * Test if castling is legal
  */
 
-bool dbase_may_castle(struct Position *p, move_t move) {
+bool dbase_may_castle(Position *p, move_t move) {
     /* Sometimes there might be a legal castling move, but for the
        wrong p->turn, probably from the Countermove table */
     if (M_FROM(move) != ((p->turn == White) ? e1 : e8))
@@ -1023,7 +1024,7 @@ bool dbase_may_castle(struct Position *p, move_t move) {
  * Test if a move is legal
  */
 
-bool dbase_legal_move(struct Position *p, move_t move) {
+bool dbase_legal_move(Position *p, move_t move) {
     int fr = M_FROM(move);
     int to = M_TO(move);
 
@@ -1109,7 +1110,7 @@ bool dbase_legal_move(struct Position *p, move_t move) {
  * Test wether a move will give check
  */
 
-bool dbase_is_checking_move(struct Position *p, move_t move) {
+bool dbase_is_checking_move(Position *p, move_t move) {
     int fr = M_FROM(move);
     int to = M_TO(move);
     int tp = TYPE(p->piece[fr]);
@@ -1144,19 +1145,14 @@ bool dbase_is_checking_move(struct Position *p, move_t move) {
                 return true;
         }
         break;
-    case Pawn:
-        if (p->turn == White) {
-            if ((to & 7) < 7 && (to + 9) == kp)
-                return true;
-            if ((to & 7) > 0 && (to + 7) == kp)
-                return true;
-        } else {
-            if ((to & 7) < 7 && (to - 9) == kp)
-                return true;
-            if ((to & 7) > 0 && (to - 7) == kp)
-                return true;
-        }
+    case Pawn: {
+        int dir = (p->turn == White) ? 1 : -1;
+        if ((to & 7) < 7 && (to + 9 * dir) == kp)
+            return true;
+        if ((to & 7) > 0 && (to + 7 * dir) == kp)
+            return true;
         break;
+    }
     }
 
     /*
@@ -1192,11 +1188,11 @@ bool dbase_is_checking_move(struct Position *p, move_t move) {
  * not be checks!
  */
 
-void dbase_gen_checks(struct Position *p, heap_t heap) {
+void dbase_gen_checks(Position *p, heap_t heap) {
     BitBoard tmp;
     BitBoard fr;
     int kp = p->kingSq[OPP(p->turn)];
-    BitBoard *ip = InterPath[kp];
+    const BitBoard *ip = InterPath[kp];
     BitBoard fsq = p->mask[p->turn][0];
     BitBoard all = (p->mask[White][0] | p->mask[Black][0]);
 
@@ -1309,21 +1305,19 @@ void dbase_gen_checks(struct Position *p, heap_t heap) {
      * last find pawn checks
      */
 
-    tmp = (p->turn == White) ? BPawnEPM[kp] : WPawnEPM[kp];
+    tmp = PawnEPM[!p->turn][kp];
     tmp &= ~(p->mask[White][0] | p->mask[Black][0]);
 
     while (tmp) {
         int sq = bitboard_find_set_bit(tmp);
         tmp &= tmp - 1;
 
-        if (p->turn == White) {
-            if (p->piece[sq - 8] == Pawn) {
-                heap_append(heap, dbase_make_move(sq - 8, sq, 0));
-            }
-        } else {
-            if (p->piece[sq + 8] == -Pawn) {
-                heap_append(heap, dbase_make_move(sq + 8, sq, 0));
-            }
+        /* The pawn would stand one rank behind "sq"; that is off the board
+         * when the opponent's king is on the 2nd/7th rank. */
+        int from = sq + (p->turn == White ? -8 : 8);
+        if (from >= 0 && from < 64 &&
+            p->piece[from] == (p->turn == White ? Pawn : -Pawn)) {
+            heap_append(heap, dbase_make_move(from, sq, 0));
         }
     }
 }
@@ -1334,9 +1328,9 @@ void dbase_gen_checks(struct Position *p, heap_t heap) {
  * if mode = false, only check if current position is repeated
  */
 
-int dbase_repeated(struct Position *p, int mode) {
+int dbase_repeated(const Position *p, int mode) {
     int i, cnt = 0;
-    struct GameLog *gl;
+    GameLog *gl;
 
     if (p->ply == 0)
         return 0;
@@ -1374,7 +1368,7 @@ const char *dbase_color_name(Color c) {
     return (c == White) ? "White" : "Black";
 }
 
-char *dbase_san(struct Position *p, move_t move, char *buffer) {
+char *dbase_san(Position *p, move_t move, char *buffer) {
     char *x = buffer;
 
     int8_t to = M_TO(move);
@@ -1406,13 +1400,12 @@ char *dbase_san(struct Position *p, move_t move, char *buffer) {
         bool aamb = false, /* set for ambigous moves */
             ramb = false,  /* set means ambigous rank */
             famb = false;  /* set means ambigous file */
-        int i;
 
         tmp = p->atkFr[to] & p->mask[p->turn][tp];
 
         /* check for ambigous move */
         while (tmp) {
-            i = bitboard_find_set_bit(tmp);
+            int i = bitboard_find_set_bit(tmp);
             tmp &= tmp - 1;
             if (i != fr) {
                 int incheck;
@@ -1504,7 +1497,7 @@ char *dbase_ics_san(move_t move) {
  * Parse a move string in e2e4 notation
  */
 
-move_t parse_gsan_internal(struct Position *p, char *san, heap_t heap) {
+move_t parse_gsan_internal(Position *p, const char *san, heap_t heap) {
     if (!strncmp(san, "O-O-O", 5) || !strncmp(san, "o-o-o", 5) ||
         !strncmp(san, "0-0-0", 5)) {
         move_t move =
@@ -1537,16 +1530,16 @@ move_t parse_gsan_internal(struct Position *p, char *san, heap_t heap) {
         move_t move = heap->data[i];
         if ((move & 4095) == mask) {
             if (move & M_PROMOTION_MASK && strlen(san) >= 5) {
-                char p = *(san + 4);
+                char promo = *(san + 4);
                 move = move & (~M_PROMOTION_MASK);
 
-                if (p == 'q' || p == 'Q')
+                if (promo == 'q' || promo == 'Q')
                     return move | (Queen << M_PROMOTION_OFFSET);
-                if (p == 'r' || p == 'R')
+                if (promo == 'r' || promo == 'R')
                     return move | (Rook << M_PROMOTION_OFFSET);
-                if (p == 'n' || p == 'N')
+                if (promo == 'n' || promo == 'N')
                     return move | (Knight << M_PROMOTION_OFFSET);
-                if (p == 'b' || p == 'B')
+                if (promo == 'b' || promo == 'B')
                     return move | (Bishop << M_PROMOTION_OFFSET);
             } else
                 return move;
@@ -1555,7 +1548,7 @@ move_t parse_gsan_internal(struct Position *p, char *san, heap_t heap) {
     return M_NONE;
 }
 
-move_t dbase_parse_gsan(struct Position *p, char *san) {
+move_t dbase_parse_gsan(Position *p, const char *san) {
     heap_t heap = heap_allocate();
     move_t move = parse_gsan_internal(p, san, heap);
     heap_free(heap);
@@ -1564,67 +1557,10 @@ move_t dbase_parse_gsan(struct Position *p, char *san) {
 }
 
 /*
- * Parse a move string in e2e4 notation against a supplied move list
- */
-
-move_t dbase_parse_gsan_list(char *san, Color side, move_t *mvs, int cnt) {
-    int fr, to;
-    int mask;
-    int i;
-
-    if (!strncmp(san, "O-O-O", 5) || !strncmp(san, "o-o-o", 5) ||
-        !strncmp(san, "0-0-0", 5)) {
-        int move =
-            M_LCASTLE | (side == White ? (c1 << 6) + e1 : (c8 << 6) + e8);
-
-        for (i = 0; i < cnt; i++)
-            if (move == mvs[i])
-                return move;
-        return M_NONE;
-    }
-
-    if (!strncmp(san, "O-O", 3) || !strncmp(san, "o-o", 3) ||
-        !strncmp(san, "0-0", 3)) {
-        int move =
-            M_SCASTLE | (side == White ? (g1 << 6) + e1 : (g8 << 6) + e8);
-
-        for (i = 0; i < cnt; i++)
-            if (move == mvs[i])
-                return move;
-        return M_NONE;
-    }
-
-    fr = *san - 'a' + 8 * (*(san + 1) - '1');
-    to = *(san + 2) - 'a' + 8 * (*(san + 3) - '1');
-
-    mask = fr + (to << 6);
-
-    for (i = 0; i < cnt; i++) {
-        if ((mvs[i] & 4095) == mask) {
-            if (mvs[i] & M_PROMOTION_MASK) {
-                char p = *(san + 4);
-                int move = mvs[i] & (~M_PROMOTION_MASK);
-
-                if (p == 'q' || p == 'Q')
-                    return move | (Queen << M_PROMOTION_OFFSET);
-                if (p == 'r' || p == 'R')
-                    return move | (Rook << M_PROMOTION_OFFSET);
-                if (p == 'n' || p == 'N')
-                    return move | (Knight << M_PROMOTION_OFFSET);
-                if (p == 'b' || p == 'B')
-                    return move | (Bishop << M_PROMOTION_OFFSET);
-            } else
-                return mvs[i];
-        }
-    }
-    return M_NONE;
-}
-
-/*
  * Test a pseudolegal move for legality
  */
 
-static bool dbase_try_move(struct Position *p, move_t move) {
+static bool dbase_try_move(Position *p, move_t move) {
     bool tmp;
     dbase_do_move(p, move);
     tmp = dbase_in_check(p, OPP(p->turn));
@@ -1636,7 +1572,7 @@ static bool dbase_try_move(struct Position *p, move_t move) {
 /*
  * Parse a move string (in SAN)
  */
-static move_t parse_san_with_heap(struct Position *p, char *san, heap_t heap) {
+static move_t parse_san_with_heap(Position *p, char *san, heap_t heap) {
     int tp = Neutral;
     int frk = -1, ffl = -1, trk = -1, tfl = -1;
     int pro = 0;
@@ -1776,7 +1712,7 @@ static move_t parse_san_with_heap(struct Position *p, char *san, heap_t heap) {
     return M_NONE;
 }
 
-move_t dbase_parse_san(struct Position *p, char *san) {
+move_t dbase_parse_san(Position *p, char *san) {
     heap_t heap = heap_allocate();
     move_t move = parse_san_with_heap(p, san, heap);
     heap_free(heap);
@@ -1784,147 +1720,11 @@ move_t dbase_parse_san(struct Position *p, char *san) {
 }
 
 /*
- * Parse a move string (in SAN) against supplied move list
- */
-
-move_t dbase_parse_san_list(char *san, Color side, move_t *mvs, int cnt,
-                            int *pmap) {
-    int tp = Neutral;
-    int frk = -1, ffl = -1, trk = -1, tfl = -1;
-    int pro = 0;
-    int move;
-    int i;
-
-    /* Check castling first */
-
-    if (!strncmp(san, "O-O-O", 5) || !strncmp(san, "o-o-o", 5) ||
-        !strncmp(san, "0-0-0", 5)) {
-        move = M_LCASTLE | (side == White ? (c1 << 6) + e1 : (c8 << 6) + e8);
-        for (i = 0; i < cnt; i++)
-            if (move == mvs[i])
-                return move;
-        return M_NONE;
-    }
-
-    if (!strncmp(san, "O-O", 3) || !strncmp(san, "o-o", 3) ||
-        !strncmp(san, "0-0", 3)) {
-        move = M_SCASTLE | (side == White ? (g1 << 6) + e1 : (g8 << 6) + e8);
-        for (i = 0; i < cnt; i++)
-            if (move == mvs[i])
-                return move;
-        return M_NONE;
-    }
-
-    /* special handling of pawn captures a la 'cd' */
-    if (strlen(san) == 2 && *san >= 'a' && *san <= 'h' && *(san + 1) >= 'a' &&
-        *(san + 1) <= 'h') {
-        ffl = *san - 'a';
-        tfl = *(san + 1) - 'a';
-
-        for (i = 0; i < cnt; i++) {
-            int fr = M_FROM(mvs[i]);
-            int to = M_TO(mvs[i]);
-
-            if (pmap[fr] == Pawn && (mvs[i] & (M_CAPTURE | M_ENPASSANT)) &&
-                (fr & 7) == ffl && (to & 7) == tfl)
-                return mvs[i];
-        }
-        return M_NONE;
-    }
-
-    /* Next examine the string */
-    for (; *san; san++) {
-        switch (*san) {
-        case 'a':
-        case 'b':
-        case 'c':
-        case 'd':
-        case 'e':
-        case 'f':
-        case 'g':
-        case 'h': {
-            ffl = tfl;
-            tfl = *san - 'a';
-            break;
-        }
-        case '1':
-        case '2':
-        case '3':
-        case '4':
-        case '5':
-        case '6':
-        case '7':
-        case '8': {
-            frk = trk;
-            trk = *san - '1';
-            break;
-        }
-        case 'N':
-            tp = Knight;
-            break;
-        case 'B':
-            tp = Bishop;
-            break;
-        case 'R':
-            tp = Rook;
-            break;
-        case 'Q':
-            tp = Queen;
-            break;
-        case 'K':
-            tp = King;
-            break;
-        case '=':
-            san++;
-            if (*san == 'Q')
-                pro = Queen;
-            else if (*san == 'R')
-                pro = Rook;
-            else if (*san == 'B')
-                pro = Bishop;
-            else if (*san == 'N')
-                pro = Knight;
-            else
-                return M_NONE;
-            break;
-        case 'x':
-        case '+':
-        case '#':
-            break;
-        default:
-            return M_NONE;
-        }
-    }
-
-    if (tp == Neutral)
-        tp = Pawn;
-
-    for (i = 0; i < cnt; i++) {
-        int fr = M_FROM(mvs[i]), to = M_TO(mvs[i]);
-
-        if (TYPE(pmap[fr]) != tp)
-            continue;
-        if ((to & 7) != tfl || (to >> 3) != trk)
-            continue;
-        if (ffl != -1 && (fr & 7) != ffl)
-            continue;
-        if (frk != -1 && (fr >> 3) != frk)
-            continue;
-        if (pro && (dbase_promo_type(mvs[i]) != pro))
-            continue;
-
-        return mvs[i];
-    }
-
-    return M_NONE;
-}
-
-/*
  * Generate all pseudolegal (!) moves
  * or test if there are any, if mvs = NULL
  */
 
-void dbase_plegal_moves(struct Position *p, heap_t heap) {
+void dbase_plegal_moves(Position *p, heap_t heap) {
     BitBoard tmp;
 
     tmp = p->mask[OPP(p->turn)][0];
@@ -1953,7 +1753,7 @@ void dbase_plegal_moves(struct Position *p, heap_t heap) {
  *     the number of generated moves
  */
 
-void legal_moves_internal(struct Position *p, heap_t heap, heap_t tmp_heap) {
+void legal_moves_internal(Position *p, heap_t heap, heap_t tmp_heap) {
     BitBoard tmp;
 
     tmp = p->mask[OPP(p->turn)][0];
@@ -2020,7 +1820,7 @@ void legal_moves_internal(struct Position *p, heap_t heap, heap_t tmp_heap) {
     heap_pop_section(tmp_heap);
 }
 
-int dbase_legal_moves(struct Position *p, heap_t heap) {
+int dbase_legal_moves(Position *p, heap_t heap) {
     heap_t tmp_heap = heap_allocate();
     heap_t destination = heap;
 
@@ -2042,14 +1842,44 @@ int dbase_legal_moves(struct Position *p, heap_t heap) {
     return cnt;
 }
 
+static void print_attack_map(Position *p, bool turn, bool attacks) {
+    const int32_t defenders_index = AM_OFFSET_DEFENDER * AM_PLANE_SIZE;
+
+    IntSet *map = &p->attack_map[turn];
+    bool printed = false;
+    for (size_t i = 0; i < intset_count(map); i++) {
+        int32_t index = intset_data(map)[i];
+
+        if ((attacks && index < defenders_index) ||
+            (!attacks && index >= defenders_index)) {
+
+            char buffer[16];
+
+            if (printed)
+                print(0, ", ");
+
+            am_attack_index_to_string(p, turn, index, buffer);
+
+            print(0, buffer);
+            printed = true;
+        }
+    }
+    print(0, "\n");
+}
 /*
  * print the current position
  */
-
-void dbase_show_position(struct Position *p) {
+void dbase_show_position(Position *p) {
     int rk, fl;
 
-    print(0, "        +---+---+---+---+---+---+---+---+\n");
+    nn_compute_score(p);
+
+    print(0, "\n   Attack Map: ");
+    print_attack_map(p, Black, true);
+    print(0, "   Defence Map: ");
+    print_attack_map(p, Black, false);
+
+    print(0, "\n        +---+---+---+---+---+---+---+---+\n");
     for (rk = 7; rk >= 0; rk--) {
         char indicator =
             ((rk == 7) && (p->turn)) || ((rk == 0) && (!p->turn)) ? '>' : ' ';
@@ -2072,10 +1902,13 @@ void dbase_show_position(struct Position *p) {
                     print(0, " ");
             }
         }
-        if (rk == 4) {
+        switch (rk) {
+        case 5:
+            print(0, "|   Hashkey: %llx\n", p->hkey);
+            break;
+        case 4: {
             int bit;
-            print(0, "|   Black (%5d, %5d)  ", p->material[Black],
-                  p->nonPawn[Black]);
+            print(0, "|   Black (%5d)  ", p->material[Black]);
             for (bit = 0; bit < 5; bit++) {
                 print(0, "%c",
                       (p->material_signature[Black] & (1 << bit))
@@ -2083,10 +1916,11 @@ void dbase_show_position(struct Position *p) {
                           : '.');
             }
             print(0, "\n");
-        } else if (rk == 3) {
+            break;
+        }
+        case 3: {
             int bit;
-            print(0, "|   White (%5d, %5d)  ", p->material[White],
-                  p->nonPawn[White]);
+            print(0, "|   White (%5d)  ", p->material[White]);
             for (bit = 0; bit < 5; bit++) {
                 print(0, "%c",
                       (p->material_signature[White] & (1 << bit))
@@ -2094,26 +1928,31 @@ void dbase_show_position(struct Position *p) {
                           : '.');
             }
             print(0, "\n");
-        } else if (rk == 6) {
-            print(0, "|   Hashkey: %llx\n", p->hkey);
-        } else if (rk == 1) {
-            print(0, "|   Index: %d\n", RECOGNIZER_INDEX(p));
-        } else if (rk == 0) {
-            print(0, "|   mates_threat: %d %d\n", mates_threat(p, White),
-                  mates_threat(p, Black));
-        } else {
+            break;
+        }
+        case 2:
+            print(0, "|   Index: %d Phase: %d\n", RECOGNIZER_INDEX(p),
+                  nn_phase_index(p));
+            break;
+        default:
             print(0, "|\n");
+            break;
         }
         print(0, "        +---+---+---+---+---+---+---+---+\n");
     }
-    print(0, "          a   b   c   d   e   f   g   h\n");
+    print(0, "          a   b   c   d   e   f   g   h\n\n");
+    print(0, "    Defence Map: ");
+    print_attack_map(p, White, false);
+    print(0, "    Attack Map: ");
+    print_attack_map(p, White, true);
+    print(0, "\n");
 }
 
 /*
  * Display all legal moves.
  */
 
-void dbase_show_moves(struct Position *p) {
+void dbase_show_moves(Position *p) {
     unsigned int i;
     char san_buffer[16];
 
@@ -2165,7 +2004,7 @@ int badmove[MAX_EPD_MOVES];
 /**
  * Read a position from an EPD string.
  */
-static void dbase_read_epd(struct Position *p, char *x) {
+static void dbase_read_epd(Position *p, const char *epd) {
     int rk = 7, fl = 0;
     int i;
     char *ops[MAX_EPD_OPS];
@@ -2175,10 +2014,9 @@ static void dbase_read_epd(struct Position *p, char *x) {
     /* Make a copy of the input string, since it will be destroyed
      * due to the use of strtok, sorry :-)
      */
-
-    line = safe_malloc(strlen(x) + 1);
-    strcpy(line, x);
-    x = line;
+    line = safe_malloc(strlen(epd) + 1);
+    strcpy(line, epd);
+    char *ptr = line;
 
     for (i = 0; i < 64; i++)
         p->piece[i] = Neutral;
@@ -2186,7 +2024,7 @@ static void dbase_read_epd(struct Position *p, char *x) {
 
     /* scan piece placement */
     while (rk >= 0) {
-        switch (*x) {
+        switch (*ptr) {
         case '1':
         case '2':
         case '3':
@@ -2195,7 +2033,7 @@ static void dbase_read_epd(struct Position *p, char *x) {
         case '6':
         case '7':
         case '8':
-            fl += (*x) - '0';
+            fl += (*ptr) - '0';
             break;
         case '-':
             fl += 1;
@@ -2267,61 +2105,62 @@ static void dbase_read_epd(struct Position *p, char *x) {
         case ' ':
             rk = -1;
         }
-        x++;
+        ptr++;
     }
 
     /* scan p->turn to move */
-    if (*x == 'w') {
+    if (*ptr == 'w') {
         p->turn = White;
     } else {
         p->turn = Black;
     }
 
     /* skip white space */
-    while (*(++x) == ' ')
+    while (*(++ptr) == ' ')
         ;
 
     /* scan castling status */
     p->castle = 0;
-    if (*x != '-') {
-        if (*x == 'K') {
+    if (*ptr != '-') {
+        if (*ptr == 'K') {
             p->castle |= CastleMask[White][0];
-            x++;
+            ptr++;
         }
-        if (*x == 'Q') {
+        if (*ptr == 'Q') {
             p->castle |= CastleMask[White][1];
-            x++;
+            ptr++;
         }
-        if (*x == 'k') {
+        if (*ptr == 'k') {
             p->castle |= CastleMask[Black][0];
-            x++;
+            ptr++;
         }
-        if (*x == 'q') {
+        if (*ptr == 'q') {
             p->castle |= CastleMask[Black][1];
-            x++;
+            ptr++;
         }
     }
 
     /* skip white space */
-    while (*(++x) == ' ')
+    while (*(++ptr) == ' ')
         ;
 
     /* scan enpassant status */
     p->enPassant = 0;
-    if (*x != '-') {
-        p->enPassant = (int8_t)(*x - 'a' + ((*(x + 1) - '1') << 3));
-        x++;
+    if (*ptr != '-') {
+        p->enPassant = (int8_t)(*ptr - 'a' + ((*(ptr + 1) - '1') << 3));
+        ptr++;
     }
 
     /* skip white space */
-    while (*(++x) == ' ')
+    while (*(++ptr) == ' ')
         ;
 
     dbase_recalc_attacks(p);
+    nn_init_accumulator(p);
     p->ply = 0;
 
     i = 0;
-    ops[i] = strtok(x, ";");
+    ops[i] = strtok(ptr, ";");
     while (ops[i]) {
         i++;
         if (i >= MAX_EPD_OPS)
@@ -2332,7 +2171,7 @@ static void dbase_read_epd(struct Position *p, char *x) {
     goodmove[0] = M_NONE;
     badmove[0] = M_NONE;
 
-    for (i = 0; ops[i] && i < (MAX_EPD_OPS - 1); i++) {
+    for (i = 0; i < MAX_EPD_OPS && ops[i]; i++) {
         char *op = strtok(ops[i], " ");
 
         if (op) {
@@ -2380,10 +2219,10 @@ static void dbase_read_epd(struct Position *p, char *x) {
  * Create an EPD of the current position
  */
 
-char *dbase_make_epd(struct Position *p) {
+char *dbase_make_epd(Position *p) {
     static char epdbuffer[2048];
-    char wname[] = " PNBRQK";
-    char bname[] = " pnbrqk";
+    const char wname[] = " PNBRQK";
+    const char bname[] = " pnbrqk";
     char san_buffer[16];
 
     char *x = epdbuffer;
@@ -2464,7 +2303,7 @@ char *dbase_make_epd(struct Position *p) {
  *
  */
 
-const char *dbase_game_end(struct Position *p) {
+const char *dbase_game_end(Position *p) {
     if (p->actLog->gl_IrrevCount >= 100) {
         return "1/2-1/2 {50 move rule}";
     }
@@ -2492,90 +2331,27 @@ const char *dbase_game_end(struct Position *p) {
     return NULL;
 }
 
-/**
- * Returns true if the given side only has a bishops and no other
- * major pieces.
- */
-static bool has_only_bishops(const struct Position *p, Color side) {
-    return (p->mask[side][Bishop] != 0ULL) &&
-           ((p->mask[side][Knight] | p->mask[side][Rook] |
-             p->mask[side][Queen]) == 0ULL);
-}
-/*
- * Check if this is a theoretical draw
- */
-bool dbase_check_draw(const struct Position *p) {
-    if (p->material[Black] == 0) {
-        if (p->nonPawn[White] == 0) {
-            if (!(p->mask[White][Pawn] & NotAFileMask)) {
-                if (p->mask[Black][King] & CornerMaskA8)
-                    return true;
-            }
-            if (!(p->mask[White][Pawn] & NotHFileMask)) {
-                if (p->mask[Black][King] & CornerMaskH8)
-                    return true;
-            }
-        } else if (has_only_bishops(p, White)) {
-            if (!(p->mask[White][Pawn] & NotAFileMask) &&
-                (p->mask[Black][King] & CornerMaskA8)) {
-                if (p->mask[White][Bishop] & BlackSquaresMask)
-                    return true;
-            }
-            if (!(p->mask[White][Pawn] & NotHFileMask) &&
-                (p->mask[Black][King] & CornerMaskH8)) {
-                if (p->mask[White][Bishop] & WhiteSquaresMask)
-                    return true;
-            }
-        }
-    }
-    if (p->material[White] == 0) {
-        if (p->nonPawn[Black] == 0) {
-            if (!(p->mask[Black][Pawn] & NotAFileMask)) {
-                if (p->mask[White][King] & CornerMaskA1)
-                    return true;
-            }
-            if (!(p->mask[Black][Pawn] & NotHFileMask)) {
-                if (p->mask[White][King] & CornerMaskH1)
-                    return true;
-            }
-        } else if (has_only_bishops(p, Black)) {
-            if (!(p->mask[Black][Pawn] & NotAFileMask) &&
-                (p->mask[White][King] & CornerMaskA1)) {
-                if (p->mask[Black][Bishop] & WhiteSquaresMask)
-                    return true;
-            }
-            if (!(p->mask[Black][Pawn] & NotHFileMask) &&
-                (p->mask[White][King] & CornerMaskH1)) {
-                if (p->mask[Black][Bishop] & BlackSquaresMask)
-                    return true;
-            }
-        }
-    }
-    return false;
-}
-
 /*
  * Check if the pawn is passed
  */
 
-bool dbase_is_passed(const struct Position *p, int sq, int side) {
-    if (side == White)
-        return !(p->mask[Black][Pawn] & PassedMaskW[sq]);
-    else
-        return !(p->mask[White][Pawn] & PassedMaskB[sq]);
+bool dbase_is_passed(const Position *p, int sq, int side) {
+    return !(p->mask[!side][Pawn] & PassedMask[side][sq]);
 }
 
 /**
  * Create a position from an EPD
  */
 
-struct Position *dbase_create_position_from_epd(char *epd) {
-    struct Position *p = safe_calloc(1, sizeof(struct Position));
+Position *dbase_create_position_from_epd(const char *epd) {
+    Position *p = safe_calloc(1, sizeof(Position));
     p->gameLogSize = INITIAL_GAME_LOG_SIZE;
-    p->gameLog = safe_calloc(p->gameLogSize, sizeof(struct GameLog));
+    p->gameLog = safe_calloc(p->gameLogSize, sizeof(GameLog));
     p->actLog = p->gameLog;
     dbase_read_epd(p, epd);
     p->actLog->gl_IrrevCount = 0;
+
+    random_init_context(&p->random_context, p->hkey);
 
     /* default for book usage is no book */
     p->outOfBookCnt[White] = p->outOfBookCnt[Black] = 3;
@@ -2587,8 +2363,8 @@ struct Position *dbase_create_position_from_epd(char *epd) {
  * Create a position in the usual starting position
  */
 
-struct Position *dbase_initial_position(void) {
-    struct Position *p = dbase_create_position_from_epd(
+Position *dbase_initial_position(void) {
+    Position *p = dbase_create_position_from_epd(
         "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -");
 
     /* we are 'in book' in the InitalPosition */
@@ -2597,13 +2373,13 @@ struct Position *dbase_initial_position(void) {
     return p;
 }
 
-struct Position *dbase_clone_position(struct Position *src) {
-    struct Position *p = safe_calloc(1, sizeof(struct Position));
-    memcpy(p, src, sizeof(struct Position));
+Position *dbase_clone_position(const Position *src) {
+    Position *p = safe_calloc(1, sizeof(Position));
+    memcpy(p, src, sizeof(Position));
 
     p->gameLogSize = src->gameLogSize;
-    p->gameLog = safe_calloc(p->gameLogSize, sizeof(struct GameLog));
-    memcpy(p->gameLog, src->gameLog, sizeof(struct GameLog) * p->gameLogSize);
+    p->gameLog = safe_calloc(p->gameLogSize, sizeof(GameLog));
+    memcpy(p->gameLog, src->gameLog, sizeof(GameLog) * p->gameLogSize);
 
     p->actLog = p->gameLog + (src->actLog - src->gameLog);
 
@@ -2614,7 +2390,7 @@ struct Position *dbase_clone_position(struct Position *src) {
  * Release the resources connected with a Position
  */
 
-void dbase_free_position(struct Position *p) {
+void dbase_free_position(Position *p) {
     if (p) {
         free(p->gameLog);
         free(p);
