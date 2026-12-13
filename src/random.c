@@ -98,7 +98,7 @@ typedef struct mt19937_64 RandomContext;
 static RandomContext global_context;
 
 /* initializes mt[NN] with a seed */
-void random_init_context(RandomContext *context, unsigned long long seed) {
+void random_init_context(RandomContext *context, ran_t seed) {
     context->mt[0] = seed;
     for (context->mti = 1; context->mti < NN; context->mti++)
         context->mt[context->mti] =
