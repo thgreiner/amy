@@ -33,7 +33,7 @@
 #include "bitboard.h"
 #include "dbase.h"
 #include "init.h"
-#include "intset_sorted.h"
+#include "intset.h"
 #include "utils.h"
 
 #include <assert.h>
@@ -83,8 +83,8 @@ static int am_side_mirror(const Position *p, int side) {
 }
 
 static void am_compute_attacks(int from, int attacker, int victim,
-                               BitBoard attacks, IntSetSorted *indexes,
-                               int mirror, int offset) {
+                               BitBoard attacks, IntSet *indexes, int mirror,
+                               int offset) {
     while (attacks) {
         int to = bitboard_find_set_bit(attacks);
         attacks &= attacks - 1;
@@ -102,18 +102,18 @@ static void am_compute_attacks(int from, int attacker, int victim,
          * instead of silently truncating the map (and with it the
          * accumulator contribution).
          */
-        if (intset_sorted_add(indexes, index) == INTSET_SORTED_FULL) {
+        if (intset_add(indexes, index) == INTSET_FULL) {
             print(0,
                   "Attack map overflow: more than %d attack "
                   "features in one position.\n",
-                  INTSET_SORTED_MAX);
+                  INTSET_MAX);
             exit(1);
         }
     }
 }
 
 static void am_compute_all_attacks_of_side(const Position *p, int attacker,
-                                           int defender, IntSetSorted *indexes,
+                                           int defender, IntSet *indexes,
                                            int mirror, int offset) {
 
     // Pawn attacks - include all pawn attacks to pieces
@@ -183,8 +183,8 @@ static void am_compute_all_attacks_of_side(const Position *p, int attacker,
     }
 }
 
-void am_compute_attack_maps(const Position *p, IntSetSorted *indexes_w,
-                            IntSetSorted *indexes_b) {
+void am_compute_attack_maps(const Position *p, IntSet *indexes_w,
+                            IntSet *indexes_b) {
     am_compute_all_attacks_of_side(p, Black, White, indexes_w,
                                    am_side_mirror(p, White), 0);
     am_compute_all_attacks_of_side(p, White, White, indexes_w,
@@ -203,20 +203,20 @@ void am_compute_attack_maps(const Position *p, IntSetSorted *indexes_w,
  * if it would exceed cap.  Shared with nn_extract.c.
  */
 int am_compute_attack_indices(const Position *p, int side, int *out, int cap) {
-    IntSetSorted indexes;
+    IntSet indexes;
 
-    intset_sorted_init(&indexes);
+    intset_init(&indexes);
     am_compute_all_attacks_of_side(p, !side, side, &indexes,
                                    am_side_mirror(p, side), 0);
     am_compute_all_attacks_of_side(p, side, side, &indexes,
                                    am_side_mirror(p, side), AM_OFFSET_DEFENDER);
 
-    size_t n = intset_sorted_count(&indexes);
+    size_t n = intset_count(&indexes);
     if ((int)n > cap) {
         return -1;
     }
     for (size_t i = 0; i < n; i++) {
-        out[i] = intset_sorted_data(&indexes)[i];
+        out[i] = intset_data(&indexes)[i];
     }
     return (int)n;
 }

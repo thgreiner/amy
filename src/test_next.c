@@ -65,7 +65,7 @@
 #include "test_next.h"
 #include "dbase.h"
 #include "inline.h"
-#include "intset_sorted.h"
+#include "intset.h"
 #include "next.h"
 #include "tests.h"
 #include "utils.h"
@@ -83,19 +83,19 @@ static void fail(const char *what, char *epd, move_t move) {
 /*
  * Collect the moves produced by a generator until it returns M_NONE,
  * into a sorted set. A duplicate generated move is a test failure.
- * (Test positions must stay below IntSetSorted capacity.)
+ * (Test positions must stay below IntSet capacity.)
  */
 static void collect_generated(SearchData *sd, move_t (*generator)(SearchData *),
-                              IntSetSorted *s, char *epd) {
+                              IntSet *s, char *epd) {
     next_enter_node(sd);
     for (;;) {
         move_t move = generator(sd);
         if (move == M_NONE)
             break;
-        intset_sorted_result_t r = intset_sorted_add(s, move);
-        if (r == INTSET_SORTED_PRESENT)
+        intset_result_t r = intset_add(s, move);
+        if (r == INTSET_PRESENT)
             fail("duplicate generated move", epd, move);
-        assert(r == INTSET_SORTED_ADDED);
+        assert(r == INTSET_ADDED);
     }
     next_leave_node(sd);
 }
@@ -105,7 +105,7 @@ static void collect_generated(SearchData *sd, move_t (*generator)(SearchData *),
  * dbase_plegal_moves() / dbase_legal_moves() (the latter makes each
  * move, tests dbase_in_check() and undoes it).
  */
-static void reference_moves(Position *p, bool legal, IntSetSorted *s) {
+static void reference_moves(Position *p, bool legal, IntSet *s) {
     heap_t heap = heap_allocate();
     heap_push_section(heap);
 
@@ -116,7 +116,7 @@ static void reference_moves(Position *p, bool legal, IntSetSorted *s) {
 
     for (unsigned i = heap->current_section->start;
          i < heap->current_section->end; i++)
-        assert(intset_sorted_add(s, heap->data[i]) == INTSET_SORTED_ADDED);
+        assert(intset_add(s, heap->data[i]) == INTSET_ADDED);
 
     heap_pop_section(heap);
     heap_free(heap);
@@ -127,21 +127,20 @@ static void reference_moves(Position *p, bool legal, IntSetSorted *s) {
  * A \ B is empty; A == B iff both differences are empty. The first
  * (smallest) offending element is reported.
  */
-static void check_subset(char *epd, const char *what, const IntSetSorted *a,
-                         const IntSetSorted *b) {
-    IntSetSorted missing;
-    intset_sorted_diff(a, b, &missing);
+static void check_subset(char *epd, const char *what, const IntSet *a,
+                         const IntSet *b) {
+    IntSet missing;
+    intset_diff(a, b, &missing);
     if (missing.count > 0)
         fail(what, epd, missing.data[0]);
 }
 
-static void check_equal_sets(char *epd, const IntSetSorted *a,
-                             const IntSetSorted *b) {
-    IntSetSorted d;
-    intset_sorted_diff(a, b, &d);
+static void check_equal_sets(char *epd, const IntSet *a, const IntSet *b) {
+    IntSet d;
+    intset_diff(a, b, &d);
     if (d.count > 0)
         fail("move in first set missing from second set", epd, d.data[0]);
-    intset_sorted_diff(b, a, &d);
+    intset_diff(b, a, &d);
     if (d.count > 0)
         fail("move in second set missing from first set", epd, d.data[0]);
 }
@@ -151,9 +150,9 @@ static void check_equal_sets(char *epd, const IntSetSorted *a,
  */
 static void test_next_move_position(char *epd) {
     Position *p = dbase_create_position_from_epd(epd);
-    IntSetSorted pseudo, generated;
-    intset_sorted_init(&pseudo);
-    intset_sorted_init(&generated);
+    IntSet pseudo, generated;
+    intset_init(&pseudo);
+    intset_init(&generated);
 
     reference_moves(p, false, &pseudo);
 
@@ -176,10 +175,10 @@ static void test_next_evasion_position(char *epd) {
     /* next_evasion() is only used for positions in check */
     assert(dbase_in_check(p, p->turn));
 
-    IntSetSorted pseudo, legal, generated;
-    intset_sorted_init(&pseudo);
-    intset_sorted_init(&legal);
-    intset_sorted_init(&generated);
+    IntSet pseudo, legal, generated;
+    intset_init(&pseudo);
+    intset_init(&legal);
+    intset_init(&generated);
 
     reference_moves(p, false, &pseudo);
     reference_moves(p, true, &legal);
@@ -207,10 +206,10 @@ static void test_next_evasion_position_strict(char *epd) {
 
     assert(dbase_in_check(p, p->turn));
 
-    IntSetSorted pseudo, legal, generated;
-    intset_sorted_init(&pseudo);
-    intset_sorted_init(&legal);
-    intset_sorted_init(&generated);
+    IntSet pseudo, legal, generated;
+    intset_init(&pseudo);
+    intset_init(&legal);
+    intset_init(&generated);
 
     reference_moves(p, false, &pseudo);
     reference_moves(p, true, &legal);

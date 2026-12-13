@@ -36,7 +36,7 @@
 #include "bitboard.h"
 #include "config.h"
 #include "heap.h"
-#include "intset_sorted.h"
+#include "intset.h"
 #include "random.h"
 #include "running_average.h"
 #include "types.h"
@@ -147,7 +147,7 @@ typedef struct {
     int8_t kingSq[2];
     int8_t material_signature[2];
     int16_t accumulator[2][ACCUMULATOR_SIZE];
-    IntSetSorted attack_map[2];
+    IntSet attack_map[2];
     MaxPosState maxpos_state[2];
     RandomContext random_context;
 } Position;

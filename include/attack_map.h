@@ -2,7 +2,7 @@
 #define ATTACK_MAP_H
 
 #include "dbase.h"
-#include "intset_sorted.h"
+#include "intset.h"
 
 #define AM_OFFSET_DEFENDER 20
 
@@ -12,7 +12,7 @@
 
 void am_init_indexes(void);
 
-void am_compute_attack_maps(const Position *, IntSetSorted *, IntSetSorted *);
+void am_compute_attack_maps(const Position *, IntSet *, IntSet *);
 
 /*
  * Attack feature indices of one side into out (count, or -1 on

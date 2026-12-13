@@ -28,7 +28,7 @@ export CXXFLAGS=$CFLAGS
 ./configure
 make
 
-# Parallel version (ABDADA search, requires pthreads)
+# Parallel version (simple parallel search, requires pthreads)
 ./configure --enable-mt
 make
 ```
@@ -71,7 +71,8 @@ directory; see `doc/Handbook.md`.
 ## Key Components
 
 - `src/`, `include/`: engine implementation.
-  - **Search**: `search.c` — NMP search; ABDADA parallel search when built with `--enable-mt`.
+  - **Search**: `search.c` — null-move search; simple parallel search (helper
+    threads with cloned positions and shuffled move orders) when built with `--enable-mt`.
   - **Evaluation**: `neural_net.c` (NNUE, the sole evaluator);
   - **NNUE features**: `attack_map.c` (attack & defend map features),
     `nn_extract.c` (shared feature-index generation + ctypes extraction for

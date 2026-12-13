@@ -51,7 +51,7 @@
 #include "test_attack_map.h"
 #include "test_bpd.h"
 #include "test_dbase.h"
-#include "test_intset_sorted.h"
+#include "test_intset.h"
 #include "test_neural_net.h"
 #include "test_next.h"
 #include "test_nn_extract.h"
@@ -73,7 +73,7 @@ static char EGTBPath[1024] = "TB";
 static void main_run_tests(void) {
     test_all_attack_map();
     test_all_dbase();
-    test_all_intset_sorted();
+    test_all_intset();
     test_all_bpd();
     test_all_neural_net();
     test_all_next();

@@ -33,7 +33,7 @@
 #define NEURAL_NET_H
 
 #include "dbase.h"
-#include "intset_sorted.h"
+#include "intset.h"
 #include <stdbool.h>
 
 typedef enum {
@@ -79,12 +79,12 @@ void nn_eval_init(Position *);
 /* Maximum number of active input features per accumulator per side:
  * 15 own + 15 opponent non-king pieces plus the opponent king (31 in
  * any legal position); at most 96 pawn pairs; attack maps hold
- * INTSET_SORTED_MAX entries.  These caps are part of the nn_extract
+ * INTSET_MAX entries.  These caps are part of the nn_extract
  * ABI (see nn_extract.h).  The piece cap has headroom beyond 31 for
  * arbitrary (non-selfplay) test positions. */
 #define NN_MAX_PIECE_FEATURES 36
 #define NN_MAX_PAWN_FEATURES 128
-#define NN_MAX_ATTACK_FEATURES INTSET_SORTED_MAX
+#define NN_MAX_ATTACK_FEATURES INTSET_MAX
 
 /*
  * Feature index generation, shared by the engine (accumulator

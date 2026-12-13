@@ -36,7 +36,7 @@
 #include "dbase.h"
 #include "hashtable.h"
 #include "inline.h"
-#include "intset_sorted.h"
+#include "intset.h"
 #include "lzav.h"
 #include "random.h"
 #include "running_average.h"
@@ -79,11 +79,6 @@ typedef struct {
     char wh_name[32];        // Name for the weights
     char wh_date[32];        // Date of training, ISO8601 formatted
 } WeightsHeader;
-
-typedef struct {
-    WeightsHeader cwh_header;
-    int32_t cwh_compressed_size;
-} CompressedWeightsHeader;
 
 /*
  * Global and static variables
@@ -156,11 +151,18 @@ int32_t hidden_layer_2_bias_q[NN_PHASE_COUNT][HIDDEN_2_SIZE];
 int32_t output_layer_weights_q[NN_PHASE_COUNT][HIDDEN_2_SIZE];
 int32_t output_layer_bias_q[NN_PHASE_COUNT][1];
 
+// clang-format off
 static BitBoard right_of_file_mask[] = {
-    0x0303030303030303ULL, 0x0707070707070707ULL, 0x0e0e0e0e0e0e0e0eULL,
-    0x1c1c1c1c1c1c1c1cULL, 0x3838383838383838ULL, 0x7070707070707070ULL,
-    0xe0e0e0e0e0e0e0e0ULL, 0xc0c0c0c0c0c0c0c0ULL,
+    0x0303030303030303ULL,
+    0x0707070707070707ULL,
+    0x0e0e0e0e0e0e0e0eULL,
+    0x1c1c1c1c1c1c1c1cULL,
+    0x3838383838383838ULL,
+    0x7070707070707070ULL,
+    0xe0e0e0e0e0e0e0e0ULL,
+    0xc0c0c0c0c0c0c0c0ULL,
 };
+// clang-format on
 
 #ifdef STATISTICS_Q
 static int32_t max_activation_hidden_1_q = 0;
@@ -392,7 +394,7 @@ void nn_update_weights_for_king(Position *p, int old_king_sq) {
      * opponent's accumulator is only adjusted incrementally and keeps
      * its attack contribution, so its stored map stays valid.
      */
-    intset_sorted_init(&p->attack_map[side]);
+    intset_init(&p->attack_map[side]);
 
     /*
      * The opponent's accumulator only changed on plane 10 (opponent king
@@ -532,34 +534,34 @@ static void nn_update_weights_for_pawn(Position *p, int sq1, bool turn,
 }
 
 #ifdef DEBUG
-static void print_attack_map(const char *prefix, IntSetSorted *p) {
-    if (intset_sorted_count(p) == 0)
+static void print_attack_map(const char *prefix, IntSet *p) {
+    if (intset_count(p) == 0)
         return;
 
     print(0, "%s: ", prefix);
-    for (size_t i = 0; i < intset_sorted_count(p); i++) {
+    for (size_t i = 0; i < intset_count(p); i++) {
         if (i != 0) {
             print(0, ", ");
         }
-        print(0, "%d", intset_sorted_data(p)[i]);
+        print(0, "%d", intset_data(p)[i]);
     }
     fprintf(stderr, "\n");
     fflush(stderr);
 }
 #endif
 
-static void update_attack_map_add(int16_t *accumulator, IntSetSorted *indexes) {
-    for (size_t j = 0; j < intset_sorted_count(indexes); j++) {
-        int index = intset_sorted_data(indexes)[j];
+static void update_attack_map_add(int16_t *accumulator, IntSet *indexes) {
+    for (size_t j = 0; j < intset_count(indexes); j++) {
+        int index = intset_data(indexes)[j];
         for (int i = 0; i < ACCUMULATOR_SIZE; i++) {
             accumulator[i] += input_attack_weights_q[index][i];
         }
     }
 }
 
-static void update_attack_map_sub(int16_t *accumulator, IntSetSorted *indexes) {
-    for (size_t j = 0; j < intset_sorted_count(indexes); j++) {
-        int index = intset_sorted_data(indexes)[j];
+static void update_attack_map_sub(int16_t *accumulator, IntSet *indexes) {
+    for (size_t j = 0; j < intset_count(indexes); j++) {
+        int index = intset_data(indexes)[j];
         for (int i = 0; i < ACCUMULATOR_SIZE; i++) {
             accumulator[i] -= input_attack_weights_q[index][i];
         }
@@ -567,20 +569,20 @@ static void update_attack_map_sub(int16_t *accumulator, IntSetSorted *indexes) {
 }
 
 void nn_update_attack_maps(Position *p) {
-    IntSetSorted current_attack_map_w, current_attack_map_b;
-    intset_sorted_init(&current_attack_map_w);
-    intset_sorted_init(&current_attack_map_b);
+    IntSet current_attack_map_w, current_attack_map_b;
+    intset_init(&current_attack_map_w);
+    intset_init(&current_attack_map_b);
 
     am_compute_attack_maps(p, &current_attack_map_w, &current_attack_map_b);
 
-    IntSetSorted diff_attack_map_w, diff_attack_map_b;
-    intset_sorted_init(&diff_attack_map_w);
-    intset_sorted_init(&diff_attack_map_b);
+    IntSet diff_attack_map_w, diff_attack_map_b;
+    intset_init(&diff_attack_map_w);
+    intset_init(&diff_attack_map_b);
 
-    intset_sorted_diff(&p->attack_map[White], &current_attack_map_w,
-                       &diff_attack_map_w);
-    intset_sorted_diff(&p->attack_map[Black], &current_attack_map_b,
-                       &diff_attack_map_b);
+    intset_diff(&p->attack_map[White], &current_attack_map_w,
+                &diff_attack_map_w);
+    intset_diff(&p->attack_map[Black], &current_attack_map_b,
+                &diff_attack_map_b);
 
     update_attack_map_sub(p->accumulator[White], &diff_attack_map_w);
     update_attack_map_sub(p->accumulator[Black], &diff_attack_map_b);
@@ -590,14 +592,14 @@ void nn_update_attack_maps(Position *p) {
     print_attack_map("diff_attack_map_b", &diff_attack_map_b);
 #endif
 
-    IntSetSorted add_attack_map_w, add_attack_map_b;
-    intset_sorted_init(&add_attack_map_w);
-    intset_sorted_init(&add_attack_map_b);
+    IntSet add_attack_map_w, add_attack_map_b;
+    intset_init(&add_attack_map_w);
+    intset_init(&add_attack_map_b);
 
-    intset_sorted_diff(&current_attack_map_w, &p->attack_map[White],
-                       &add_attack_map_w);
-    intset_sorted_diff(&current_attack_map_b, &p->attack_map[Black],
-                       &add_attack_map_b);
+    intset_diff(&current_attack_map_w, &p->attack_map[White],
+                &add_attack_map_w);
+    intset_diff(&current_attack_map_b, &p->attack_map[Black],
+                &add_attack_map_b);
 
 #ifdef DEBUG
     print_attack_map("add_attack_map_w", &add_attack_map_w);
@@ -853,8 +855,8 @@ void nn_init_accumulator(Position *p) {
      * nn_update_attack_maps() call re-adds the full current attack
      * contribution from scratch.
      */
-    intset_sorted_init(&p->attack_map[White]);
-    intset_sorted_init(&p->attack_map[Black]);
+    intset_init(&p->attack_map[White]);
+    intset_init(&p->attack_map[Black]);
 
 #ifdef DEBUG
     print(1, "accumulator:\n");
@@ -880,15 +882,15 @@ void nn_validate_weights(Position *p) {
      * maps, which may lag behind the current position until the next
      * nn_update_attack_maps() call, so the reference must include
      * exactly those. */
-    for (size_t i = 0; i < intset_sorted_count(&p->attack_map[White]); i++) {
-        int index = intset_sorted_data(&p->attack_map[White])[i];
+    for (size_t i = 0; i < intset_count(&p->attack_map[White]); i++) {
+        int index = intset_data(&p->attack_map[White])[i];
         for (int j = 0; j < ACCUMULATOR_SIZE; j++) {
             accumulator_w_q[j] += input_attack_weights_q[index][j];
         }
     }
 
-    for (size_t i = 0; i < intset_sorted_count(&p->attack_map[Black]); i++) {
-        int index = intset_sorted_data(&p->attack_map[Black])[i];
+    for (size_t i = 0; i < intset_count(&p->attack_map[Black]); i++) {
+        int index = intset_data(&p->attack_map[Black])[i];
         for (int j = 0; j < ACCUMULATOR_SIZE; j++) {
             accumulator_b_q[j] += input_attack_weights_q[index][j];
         }
@@ -1116,9 +1118,13 @@ void nn_randomize_weights(void) {
 }
 
 static void nn_save_weights_compressed(const char *file_name) {
-    int8_t *data = safe_malloc(nn_uncompressed_length);
-
+    size_t total_uncompressed_length =
+        sizeof(nn_header) + nn_uncompressed_length;
+    int8_t *data = safe_malloc(total_uncompressed_length);
     int8_t *ptr = data;
+
+    memcpy(ptr, &nn_header, sizeof(nn_header));
+    ptr += sizeof(nn_header);
 
     memcpy(ptr, input_layer_weights_q, sizeof(input_layer_weights_q));
     ptr += sizeof(input_layer_weights_q);
@@ -1151,19 +1157,15 @@ static void nn_save_weights_compressed(const char *file_name) {
     ptr += sizeof(output_layer_bias_q);
 
     int max_len = lzav_compress_bound_hi(
-        nn_uncompressed_length); // Note the different bound function
+        (int)total_uncompressed_length); // Note the different bound function
     void *comp_buf = safe_malloc(max_len);
-    int comp_len =
-        lzav_compress_hi(data, comp_buf, nn_uncompressed_length, max_len);
-
-    CompressedWeightsHeader new_header;
-    new_header.cwh_header = nn_header;
-    new_header.cwh_compressed_size = comp_len;
+    int comp_len = lzav_compress_hi(data, comp_buf,
+                                    (int)total_uncompressed_length, max_len);
 
     FILE *fout = fopen(file_name, "w");
     if (fout) {
         fwrite(&wh_magic_compressed, sizeof(wh_magic_compressed), 1, fout);
-        fwrite(&new_header, sizeof(new_header), 1, fout);
+        fwrite(&comp_len, sizeof(comp_len), 1, fout);
         fwrite(comp_buf, comp_len, 1, fout);
         fclose(fout);
     }
@@ -1318,34 +1320,45 @@ static NnLoadWeightsResult nn_load_weights_uncompressed(FILE *fin) {
 }
 
 static NnLoadWeightsResult nn_load_weights_compressed(FILE *fin) {
-    CompressedWeightsHeader header;
-    size_t items_read = fread(&header, sizeof(header), 1, fin);
+    int compressed_size;
+
+    size_t items_read =
+        fread(&compressed_size, sizeof(compressed_size), 1, fin);
     if (items_read != 1) {
         return NN_LWR_BAD_HEADER;
     }
 
-    int check_result = nn_check_header(&header.cwh_header);
-    if (check_result != NN_LWR_OK) {
-        return check_result;
-    }
-
-    nn_header = header.cwh_header;
-
-    int8_t *buffer = safe_malloc(header.cwh_compressed_size);
-    items_read = fread(buffer, header.cwh_compressed_size, 1, fin);
+    int8_t *buffer = safe_malloc(compressed_size);
+    items_read = fread(buffer, compressed_size, 1, fin);
     if (items_read != 1) {
         return NN_LWR_CORRUPTED;
     }
 
-    int8_t *data = safe_malloc(nn_uncompressed_length);
+    size_t total_uncompressed_length =
+        sizeof(nn_header) + nn_uncompressed_length;
+    int8_t *data = safe_malloc(total_uncompressed_length);
 
-    int l = lzav_decompress(buffer, data, header.cwh_compressed_size,
-                            nn_uncompressed_length);
+    int l = lzav_decompress(buffer, data, compressed_size,
+                            (int)total_uncompressed_length);
+
+    free(buffer);
+
     if (l < 0) {
+        free(data);
         return NN_LWR_CORRUPTED;
     }
 
     int8_t *ptr = data;
+
+    memcpy(&nn_header, ptr, sizeof(nn_header));
+    NnLoadWeightsResult result = nn_check_header(&nn_header);
+
+    if (result != NN_LWR_OK) {
+        free(data);
+        return result;
+    }
+
+    ptr += sizeof(nn_header);
 
     memcpy(input_layer_weights_q, ptr, sizeof(input_layer_weights_q));
     ptr += sizeof(input_layer_weights_q);
@@ -1377,7 +1390,6 @@ static NnLoadWeightsResult nn_load_weights_compressed(FILE *fin) {
     memcpy(output_layer_bias_q, ptr, sizeof(output_layer_bias_q));
     ptr += sizeof(output_layer_bias_q);
 
-    free(buffer);
     free(data);
 
     return NN_LWR_OK;

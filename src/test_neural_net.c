@@ -47,20 +47,20 @@ static void test_randomized_attack_weights(void) {
  * Assert that the stored attack map equals the expected list of
  * indexes (exact match, including order: the maps are sorted).
  */
-static void assert_attack_map_eq(const IntSetSorted *actual,
-                                 const int expected[], size_t n) {
+static void assert_attack_map_eq(const IntSet *actual, const int expected[],
+                                 size_t n) {
 
 #ifdef DEBUG
-    printf("count = %lu\n", intset_sorted_count(actual));
-    for (size_t i = 0; i < intset_sorted_count(actual); i++) {
-        printf("%d, ", intset_sorted_data(actual)[i]);
+    printf("count = %lu\n", intset_count(actual));
+    for (size_t i = 0; i < intset_count(actual); i++) {
+        printf("%d, ", intset_data(actual)[i]);
     }
     printf("\n");
 #endif
 
-    assert(intset_sorted_count(actual) == n);
+    assert(intset_count(actual) == n);
     for (size_t i = 0; i < n; i++) {
-        assert(intset_sorted_data(actual)[i] == expected[i]);
+        assert(intset_data(actual)[i] == expected[i]);
     }
 }
 
@@ -69,16 +69,16 @@ static void assert_attack_map_eq(const IntSetSorted *actual,
  * that they are up to date for the current position.
  */
 static void assert_attack_maps_up_to_date(Position *p) {
-    IntSetSorted w, b;
+    IntSet w, b;
 
-    intset_sorted_init(&w);
-    intset_sorted_init(&b);
+    intset_init(&w);
+    intset_init(&b);
     am_compute_attack_maps(p, &w, &b);
 
-    assert_attack_map_eq(&p->attack_map[White], intset_sorted_data(&w),
-                         intset_sorted_count(&w));
-    assert_attack_map_eq(&p->attack_map[Black], intset_sorted_data(&b),
-                         intset_sorted_count(&b));
+    assert_attack_map_eq(&p->attack_map[White], intset_data(&w),
+                         intset_count(&w));
+    assert_attack_map_eq(&p->attack_map[Black], intset_data(&b),
+                         intset_count(&b));
 }
 
 /*
@@ -354,8 +354,8 @@ static void test_attack_update_initial_position(void) {
     nn_validate_weights(p);
 
     nn_update_attack_maps(p);
-    assert(intset_sorted_count(&p->attack_map[White]) == 14);
-    assert(intset_sorted_count(&p->attack_map[Black]) == 14);
+    assert(intset_count(&p->attack_map[White]) == 14);
+    assert(intset_count(&p->attack_map[Black]) == 14);
     assert_attack_maps_up_to_date(p);
     nn_validate_weights(p);
 
@@ -604,8 +604,8 @@ static void test_evaluate_updates_attack_maps(void) {
     dbase_do_move(p, move);
 
     /* The stored maps are stale now; the evaluation must fix that. */
-    assert(intset_sorted_count(&p->attack_map[White]) == 0);
-    assert(intset_sorted_count(&p->attack_map[Black]) == 1);
+    assert(intset_count(&p->attack_map[White]) == 0);
+    assert(intset_count(&p->attack_map[Black]) == 1);
 
     nn_evaluate_position(p);
 

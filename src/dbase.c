@@ -43,7 +43,7 @@
 #include "heap.h"
 #include "init.h"
 #include "inline.h"
-#include "intset_sorted.h"
+#include "intset.h"
 #include "magic.h"
 #include "mates.h"
 #include "neural_net.h"
@@ -1845,10 +1845,10 @@ int dbase_legal_moves(Position *p, heap_t heap) {
 static void print_attack_map(Position *p, bool turn, bool attacks) {
     const int32_t defenders_index = AM_OFFSET_DEFENDER * AM_PLANE_SIZE;
 
-    IntSetSorted *map = &p->attack_map[turn];
+    IntSet *map = &p->attack_map[turn];
     bool printed = false;
-    for (size_t i = 0; i < intset_sorted_count(map); i++) {
-        int32_t index = intset_sorted_data(map)[i];
+    for (size_t i = 0; i < intset_count(map); i++) {
+        int32_t index = intset_data(map)[i];
 
         if ((attacks && index < defenders_index) ||
             (!attacks && index >= defenders_index)) {

@@ -29,9 +29,9 @@
 
 */
 
-#ifndef TEST_INTSET_SORTED_H
-#define TEST_INTSET_SORTED_H
+#ifndef TEST_INTSET_H
+#define TEST_INTSET_H
 
-void test_all_intset_sorted(void);
+void test_all_intset(void);
 
 #endif
