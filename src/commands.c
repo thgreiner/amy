@@ -396,7 +396,9 @@ static void cmd_option(char *args) {
     const char *name, *value;
 
     if (args == NULL) {
-        print(0, "Error (missing option name): option\n");
+        if (!XBoardMode) {
+            print(0, "Error (missing option name): option\n");
+        }
         return;
     }
 
@@ -410,12 +412,15 @@ static void cmd_option(char *args) {
                    (!strcmp(value, "0") || !strcmp(value, "false"))) {
             use_own_book = false;
         } else {
-            print(0, "Error (bad option value): OwnBook=%s\n",
-                  value ? value : "");
+            if (!XBoardMode) {
+                print(0, "Error (bad option value): OwnBook=%s\n",
+                      value ? value : "");
+            }
             return;
         }
         print(1, "Own book is %s.\n", use_own_book ? "on" : "off");
-    } else {
+    } else if (!XBoardMode) {
+        /* GUIs only send options the engine announced; ignore the rest */
         print(0, "Error (unknown option): %s\n", name ? name : "");
     }
 }
