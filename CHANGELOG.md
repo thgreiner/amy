@@ -17,7 +17,7 @@
 * README: describe the complete build from a git checkout (required
   packages, Git LFS network file, `autoreconf`, `--prefix`)
 
-## [0.9.8]
+## [0.9.8] 2026-12-13
 
 * Replace the classical heuristic evaluation with a quantized neural
   network (NNUE): 256-wide accumulator network with king-bucketed
