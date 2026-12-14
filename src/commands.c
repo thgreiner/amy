@@ -406,10 +406,9 @@ static void cmd_option(char *args) {
     value = utils_next_token(&args, "\n\r");
 
     if (name != NULL && !strcmp(name, "OwnBook")) {
-        if (value != NULL && (!strcmp(value, "1") || !strcmp(value, "true"))) {
+        if (utils_is_true(value)) {
             use_own_book = true;
-        } else if (value != NULL &&
-                   (!strcmp(value, "0") || !strcmp(value, "false"))) {
+        } else if (utils_is_false(value)) {
             use_own_book = false;
         } else {
             if (!XBoardMode) {

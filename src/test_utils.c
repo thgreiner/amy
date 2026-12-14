@@ -104,6 +104,28 @@ static void test_xboard_score_mate(void) {
     assert(utils_score_to_xboard(-INF) == -100000);
 }
 
+static void test_is_true(void) {
+    assert(utils_is_true("true"));
+    assert(utils_is_true("1"));
+    assert(!utils_is_true("false"));
+    assert(!utils_is_true("0"));
+    assert(!utils_is_true("True"));
+    assert(!utils_is_true(""));
+    assert(!utils_is_true("yes"));
+    assert(!utils_is_true(NULL));
+}
+
+static void test_is_false(void) {
+    assert(utils_is_false("false"));
+    assert(utils_is_false("0"));
+    assert(!utils_is_false("true"));
+    assert(!utils_is_false("1"));
+    assert(!utils_is_false("False"));
+    assert(!utils_is_false(""));
+    assert(!utils_is_false("no"));
+    assert(!utils_is_false(NULL));
+}
+
 void test_all_utils(void) {
     RUN_TEST(test_strip_null);
     RUN_TEST(test_strip_empty);
@@ -116,4 +138,6 @@ void test_all_utils(void) {
     RUN_TEST(test_strip_single_char);
     RUN_TEST(test_xboard_score_normal);
     RUN_TEST(test_xboard_score_mate);
+    RUN_TEST(test_is_true);
+    RUN_TEST(test_is_false);
 }

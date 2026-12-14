@@ -407,3 +407,11 @@ char *utils_strip(char *buffer) {
     *end = 0;
     return buffer;
 }
+
+bool utils_is_true(const char *value) {
+    return value != NULL && (!strcmp(value, "true") || !strcmp(value, "1"));
+}
+
+bool utils_is_false(const char *value) {
+    return value != NULL && (!strcmp(value, "false") || !strcmp(value, "0"));
+}

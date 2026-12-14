@@ -151,18 +151,18 @@ static void main_process_rc_file(void) {
             NumberOfCPUs = atoi(value);
 #endif /* MP */
         } else if (!strcmp(key, "autosave")) {
-            AutoSave = !strcmp(value, "true");
+            AutoSave = utils_is_true(value);
             if (AutoSave) {
                 print(0, "Autosave is enabled.");
             }
         } else if (!strcmp(key, "evallog")) {
-            EvalLog = !strcmp(value, "true");
+            EvalLog = utils_is_true(value);
         } else if (!strcmp(key, "fuzz")) {
-            bool on = !strcmp(value, "true");
+            bool on = utils_is_true(value);
             wide_book_selection = on;
             fuzz_evaluation = on;
         } else if (!strcmp(key, "book")) {
-            use_own_book = !strcmp(value, "true");
+            use_own_book = utils_is_true(value);
         }
     }
 
