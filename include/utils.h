@@ -32,6 +32,7 @@
 #ifndef UTILS_H
 #define UTILS_H
 
+#include <stdbool.h>
 #include <stddef.h>
 
 #define ONE_SECOND 100u
@@ -52,6 +53,8 @@ char *utils_format_count(unsigned long, char *, size_t);
 unsigned long utils_get_time(void);
 void utils_get_tmp_file_name(char *, size_t);
 char *utils_next_token(char **, const char *);
+bool utils_is_true(const char *);
+bool utils_is_false(const char *);
 int utils_percentage(unsigned long, unsigned long);
 char *utils_strip(char *);
 

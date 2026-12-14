@@ -9,9 +9,14 @@ details. The standard procedure to build Amy is to issue the commands
 `./configure && make && make install`. This will configure Amy for your
 platform, compile and install it in `/usr/local`.
 
+A git checkout does not contain the `configure` script; run
+`autoreconf -f -i` once to generate it. The network file is stored with
+Git LFS. See the `README.md` for the complete procedure.
+
 | Option | Description |
 |----|----|
 | `--enable-mt` | Enable multithreaded search. |
+| `--prefix=DIR` | Install into `DIR` instead of `/usr/local`. No root is needed for a directory of your own, and Amy finds its books and network in `DIR/share/amy` from any working directory. |
 
 # Configuration
 
@@ -43,11 +48,15 @@ evallog=true
 #
 # Add randomness to book move selection and evaluation (default: false)
 fuzz=false
+#
+# Play moves from the opening book (default: true)
+book=true
 ```
 
 | Option | Description |
 |----|----|
 | autosave | If set to `true` games played by Amy will be automatically saved. This also enables booklearning. |
+| book | If set to anything other than `true`, Amy does not play moves from its opening book. Default is `true`. A graphical user interface can override this with the `OwnBook` option. |
 | cpu | Specifies the number of cpu to use for parallel search. |
 | evallog | If set to `true`, Amy logs the evaluation of each searched root position to `evaluation_log.bin` (binary BPD format) in all modes. During selfplay, evaluations are logged unconditionally. |
 | fuzz | Adds randomness to book move selection and evaluation if set to `true` |
@@ -194,6 +203,11 @@ Amy supports the `xboard` chess engine interface which is used by
 `xboard` and `winboard`. Amy answers the xboard `protover` command
 with a feature handshake, and supports the `setboard`, `ping` and
 `feature` commands.
+
+Amy announces one engine option, the checkbox `OwnBook` (default: on).
+A graphical user interface that supports xboard engine options shows it
+in its engine settings and sends `option OwnBook=0` to stop Amy from
+playing moves from its opening book.
 
 To use Amy with `xboard` use the `-fcp` like this: `xboard -fcp Amy`.
 This example assumes that your `PATH` variable contains the path to the

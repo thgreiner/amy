@@ -43,5 +43,6 @@ void book_query(Position *);
 int book_select(Position *);
 
 extern bool wide_book_selection;
+extern bool use_own_book;
 
 #endif
