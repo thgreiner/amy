@@ -7,6 +7,13 @@
   `option OwnBook=0` / `option OwnBook=1`, to stop Amy from playing
   moves from its opening book
 * New `book` rc option: `book=false` switches the opening book off
+* Build: `autogen.sh` runs `autoreconf -f -i` and now works in a fresh
+  checkout (it failed with "required file 'config.h.in' not found")
+* Build: fix parallel builds (`make -j`), which started `./Amy` to
+  create `Eco.db` before the binary was linked; use `rm -f` for
+  `Book.db`
+* README: describe the complete build from a git checkout (required
+  packages, Git LFS network file, `autoreconf`, `--prefix`)
 
 ## [0.9.8]
 

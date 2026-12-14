@@ -53,11 +53,15 @@ pkgdata_DATA = Eco.db Book.db
 
 EXTRA_Amy_SOURCES = tbindex.cpp tbdecode.c
 
-Eco.db: ${srcdir}/../PGN/eco.pgn
+# The databases are created by running Amy itself, so the binary must be
+# linked first.  The order-only prerequisite keeps parallel builds
+# (make -j) from starting ./Amy before it exists, without rebuilding the
+# databases on every relink.
+Eco.db: ${srcdir}/../PGN/eco.pgn | Amy$(EXEEXT)
 	echo "eco ${srcdir}/../PGN/eco.pgn" | ./Amy
 
-Book.db: Eco.db ${srcdir}/../PGN/ClassicGames.pgn
-	-rm Book.db
+Book.db: Eco.db ${srcdir}/../PGN/ClassicGames.pgn | Amy$(EXEEXT)
+	rm -f Book.db
 	echo "bookup ${srcdir}/../PGN/ClassicGames.pgn" | ./Amy
 
 bookup.o: ${srcdir}/bookup.c

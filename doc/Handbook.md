@@ -9,9 +9,14 @@ details. The standard procedure to build Amy is to issue the commands
 `./configure && make && make install`. This will configure Amy for your
 platform, compile and install it in `/usr/local`.
 
+A git checkout does not contain the `configure` script; run
+`autoreconf -f -i` once to generate it. The network file is stored with
+Git LFS. See the `README.md` for the complete procedure.
+
 | Option | Description |
 |----|----|
 | `--enable-mt` | Enable multithreaded search. |
+| `--prefix=DIR` | Install into `DIR` instead of `/usr/local`. No root is needed for a directory of your own, and Amy finds its books and network in `DIR/share/amy` from any working directory. |
 
 # Configuration
 
