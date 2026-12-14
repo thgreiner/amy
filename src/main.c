@@ -161,6 +161,8 @@ static void main_process_rc_file(void) {
             bool on = !strcmp(value, "true");
             wide_book_selection = on;
             fuzz_evaluation = on;
+        } else if (!strcmp(key, "book")) {
+            use_own_book = !strcmp(value, "true");
         }
     }
 

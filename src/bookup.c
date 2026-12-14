@@ -89,6 +89,13 @@ static tree_node_t *LearnDB = NULL;
  */
 bool wide_book_selection = false;
 
+/*
+ * Determines whether Amy plays moves from its opening book. Can be switched
+ * off with the 'book' key in the resource file or the xboard option
+ * 'OwnBook'.
+ */
+bool use_own_book = true;
+
 static tree_node_t *book_put_entry(tree_node_t *database, hash_t hk, int result,
                                    int elo) {
     print(9, "storing position\n");
@@ -459,6 +466,10 @@ int book_select(Position *p) {
     int cnt = 0;
     struct BookQuery be[32];
     move_t moves[32];
+
+    if (!use_own_book) {
+        return M_NONE;
+    }
 
     book_get_all_moves(p, &cnt, moves, be);
 

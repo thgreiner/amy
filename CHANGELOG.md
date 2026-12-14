@@ -1,5 +1,13 @@
 # Change Log
 
+## [Unreleased]
+
+* Xboard protocol: new engine option `OwnBook`, announced as
+  `feature option="OwnBook -check 1"` and set with
+  `option OwnBook=0` / `option OwnBook=1`, to stop Amy from playing
+  moves from its opening book
+* New `book` rc option: `book=false` switches the opening book off
+
 ## [0.9.8]
 
 * Replace the classical heuristic evaluation with a quantized neural

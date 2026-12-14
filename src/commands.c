@@ -61,6 +61,7 @@ static void cmd_test(char *);
 static void cmd_set_time(char *);
 static void cmd_set_xboard(char *);
 static void cmd_protover(char *);
+static void cmd_option(char *);
 static void cmd_go(char *);
 static void cmd_force(char *);
 static void cmd_fuzz(char *);
@@ -129,6 +130,7 @@ static CommandEntry Commands[] = {
     {"new", &cmd_newgame, true, true, "start new game", NULL},
     {"nofuzz", &cmd_no_fuzz, true, false, "play less randomly", NULL},
     {"nopost", &cmd_nopost, true, false, "switch off post mode (xboard)", NULL},
+    {"option", &cmd_option, true, false, "set an engine option (xboard)", NULL},
     {"perft", &cmd_perft, false, false, "Run the perft benchmark", NULL},
     {"ping", &cmd_ping, true, false, "answer with pong (xboard)", NULL},
     {"post", &cmd_post, true, false, "switch on post mode (xboard)", NULL},
@@ -383,7 +385,39 @@ static void announce_features(void) {
     print(0, "feature ping=1\n");
     print(0, "feature setboard=1\n");
     print(0, "feature sigint=0 sigterm=0\n");
+    print(0, "feature option=\"OwnBook -check %d\"\n", use_own_book ? 1 : 0);
     print(0, "feature done=1\n");
+}
+
+/**
+ * Handle the xboard 'option NAME=VALUE' command.
+ */
+static void cmd_option(char *args) {
+    const char *name, *value;
+
+    if (args == NULL) {
+        print(0, "Error (missing option name): option\n");
+        return;
+    }
+
+    name = utils_next_token(&args, "=");
+    value = utils_next_token(&args, "\n\r");
+
+    if (name != NULL && !strcmp(name, "OwnBook")) {
+        if (value != NULL && (!strcmp(value, "1") || !strcmp(value, "true"))) {
+            use_own_book = true;
+        } else if (value != NULL &&
+                   (!strcmp(value, "0") || !strcmp(value, "false"))) {
+            use_own_book = false;
+        } else {
+            print(0, "Error (bad option value): OwnBook=%s\n",
+                  value ? value : "");
+            return;
+        }
+        print(1, "Own book is %s.\n", use_own_book ? "on" : "off");
+    } else {
+        print(0, "Error (unknown option): %s\n", name ? name : "");
+    }
 }
 
 static void cmd_set_xboard(char *args) {
