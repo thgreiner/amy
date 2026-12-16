@@ -10,12 +10,12 @@ amy_core_sources = attack_map.c bitboard.c bpd.c bookup.c commands.c dbase.c \
                    magic.c mates.c movedata.c mytb.cpp neural_net.c next.c \
                    nn_extract.c outlier.c pgn_read.c pgn_write.c probe.c random.c \
                    running_average.c recog.c search.c search_io.c \
-                   state_machine.c swap.c time_ctl.c tree.c utils.c
+                   state_machine.c strbuf.c swap.c time_ctl.c tree.c utils.c
 
 amy_test_sources = test_attack_map.c test_bpd.c \
                    test_dbase.c test_intset.c test_neural_net.c \
                    test_next.c test_nn_extract.c test_pgn_write.c \
-                   test_running_average.c test_utils.c
+                   test_running_average.c test_strbuf.c test_utils.c
 
 Amy_SOURCES = $(amy_core_sources) $(amy_test_sources) main.c
 nn_crosscheck_SOURCES = $(amy_core_sources) $(amy_test_sources) nn_crosscheck.c
@@ -101,4 +101,12 @@ distclean-local:
 
 .PHONY: check-local
 check-local:
+	@bad=$$(cd $(srcdir) && grep -nE '(strcat|sprintf)[[:space:]]*\(' $(amy_core_sources) $(amy_test_sources) main.c || true); \
+	bad_strcpy=$$(cd $(srcdir) && grep -nE 'strcpy[[:space:]]*\(' $(amy_core_sources) $(amy_test_sources) main.c | grep -vE 'strcpy[[:space:]]*\([^,]*,[[:space:]]*"' || true); \
+	if [ -n "$$bad" ] || [ -n "$$bad_strcpy" ]; then \
+		echo "unsafe string functions - use StrBuf or snprintf instead:" >&2; \
+		[ -n "$$bad" ] && echo "$$bad" >&2; \
+		[ -n "$$bad_strcpy" ] && echo "$$bad_strcpy" >&2; \
+		exit 1; \
+	fi
 	./Amy --test

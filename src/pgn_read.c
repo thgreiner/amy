@@ -41,6 +41,7 @@
 #include "dbase.h"
 #include "pgn_read.h"
 #include "safe_malloc.h"
+#include "strbuf.h"
 #include "utils.h"
 
 static char *pgn_read_line(FILE *fin) {
@@ -164,7 +165,7 @@ void pgn_free_header(PGNHeader *header) {
 static char comment_buffer[2048] = "";
 static char *comment_ptr = comment_buffer;
 
-int pgn_scan_move(FILE *fin, char *nextMove) {
+int pgn_scan_move(FILE *fin, StrBuf *nextMove) {
     static char *current_line = NULL;
     static int haveLine = 0;
     static char *x;
@@ -248,7 +249,8 @@ int pgn_scan_move(FILE *fin, char *nextMove) {
                 continue;
         }
 
-        strcpy(nextMove, token);
+        strbuf_release(nextMove);
+        strbuf_addstr(nextMove, token);
         return 0;
     } while (1);
 
@@ -261,13 +263,16 @@ void pgn_load_game(Position *p, const char *file_name) {
     if (fin) {
         PGNHeader header;
         if (!pgn_scan_header(fin, &header)) {
-            char move[16];
-            while (!pgn_scan_move(fin, move)) {
-                int themove = dbase_parse_san(p, move);
+            StrBuf move;
+
+            strbuf_init(&move);
+            while (!pgn_scan_move(fin, &move)) {
+                int themove = dbase_parse_san(p, move.data);
                 if (themove != M_NONE) {
                     dbase_do_move(p, themove);
                 }
             }
+            strbuf_release(&move);
         }
         fclose(fin);
         pgn_free_header(&header);

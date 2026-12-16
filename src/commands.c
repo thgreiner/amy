@@ -50,6 +50,7 @@
 #include "pgn_write.h"
 #include "search.h"
 #include "state_machine.h"
+#include "strbuf.h"
 #include "time_ctl.h"
 #include "utils.h"
 
@@ -224,11 +225,13 @@ static void cmd_show(char *args) {
 
 static void cmd_show_eco(char *args) {
     (void)args;
-    char eco[128] = "";
+    StrBuf eco;
 
-    eco_find_code(CurrentPosition, eco);
+    strbuf_init(&eco);
+    eco_find_code(CurrentPosition, &eco);
 
-    print(0, "Eco code is %s\n", eco);
+    print(0, "Eco code is %s\n", eco.data ? eco.data : "");
+    strbuf_release(&eco);
 }
 
 static void cmd_test(char *fname) {
@@ -558,12 +561,13 @@ static void cmd_run_annotate(char *fname, int side) {
 
     if (fin) {
         PGNHeader header;
-        char move[16];
+        StrBuf move;
 
+        strbuf_init(&move);
         while (!pgn_scan_header(fin, &header)) {
             p = dbase_initial_position();
-            while (!pgn_scan_move(fin, move)) {
-                int themove = dbase_parse_san(p, move);
+            while (!pgn_scan_move(fin, &move)) {
+                int themove = dbase_parse_san(p, move.data);
                 if (themove != M_NONE) {
                     char san_buffer[16];
                     dbase_show_position(p);
@@ -579,6 +583,7 @@ static void cmd_run_annotate(char *fname, int side) {
             dbase_free_position(p);
             pgn_free_header(&header);
         }
+        strbuf_release(&move);
         fclose(fin);
     } else
         print(0, "Couldn't open %s\n", fname);

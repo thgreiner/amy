@@ -34,11 +34,12 @@
 
 #include "dbase.h"
 #include "pgn_write.h"
+#include "strbuf.h"
 #include <stdio.h>
 
 void pgn_load_game(Position *, const char *);
 int pgn_scan_header(FILE *, PGNHeader *);
-int pgn_scan_move(FILE *, char *);
+int pgn_scan_move(FILE *, StrBuf *);
 void pgn_get_and_reset_comment(char *, unsigned int);
 void pgn_free_header(PGNHeader *);
 

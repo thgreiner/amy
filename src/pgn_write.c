@@ -36,6 +36,7 @@
 #include "config.h"
 #include "neural_net.h"
 #include "safe_malloc.h"
+#include "strbuf.h"
 #include <stdarg.h>
 #include <stddef.h>
 
@@ -135,12 +136,14 @@ void pgn_save_game(Position *p, const char *file_name, bool append) {
         if (fout) {
             const char *gameend;
             char shortgameend[8] = "1/2-1/2";
-            char eco[128] = "";
+            StrBuf eco;
             char date_buf[16];
             char time_buf[16];
             char hostname_buf[256];
             char white_name_buf[256];
             char black_name_buf[256];
+
+            strbuf_init(&eco);
 
             pgn_get_hostname(hostname_buf);
             pgn_get_date_time(date_buf, time_buf);
@@ -148,7 +151,7 @@ void pgn_save_game(Position *p, const char *file_name, bool append) {
             gameend = dbase_game_end(CurrentPosition);
             if (gameend == NULL) {
                 gameend = "*";
-                strcpy(shortgameend, gameend);
+                snprintf(shortgameend, sizeof(shortgameend), "%s", gameend);
             } else {
                 strncpy(shortgameend, gameend, 3);
                 if (shortgameend[0] == '0' || shortgameend[2] == '0') {
@@ -167,8 +170,8 @@ void pgn_save_game(Position *p, const char *file_name, bool append) {
             header.date = date_buf;
             header.time = time_buf;
 
-            if (eco_find_code(p, eco)) {
-                header.eco = eco;
+            if (eco_find_code(p, &eco)) {
+                header.eco = eco.data;
             }
 
             header.white = pgn_get_white_name(white_name_buf);
@@ -184,6 +187,8 @@ void pgn_save_game(Position *p, const char *file_name, bool append) {
 
             fprintf(fout, "%s\n\n", gameend);
             fclose(fout);
+
+            strbuf_release(&eco);
         }
     }
 }

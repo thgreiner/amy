@@ -51,6 +51,7 @@
 #include "recog.h"
 #include "search_io.h"
 #include "state_machine.h"
+#include "strbuf.h"
 #include "swap.h"
 #include "time_ctl.h"
 #include "utils.h"
@@ -167,8 +168,7 @@ int PBMove, PBActMove;
 int PBHit;
 int PBAltMove;
 
-static char BestLine[2048];
-static char ShortBestLine[2048];
+static StrBuf BestLine;
 static char AnalysisLine[4096];
 
 OPTIONAL_ATOMIC unsigned long HTry, HHit, STry, SHit;
@@ -1186,21 +1186,17 @@ static void search_analysis_loop(Position *p, int depth) {
         dbase_undo_move(p, move);
 
         if (p->turn == White) {
-            snprintf(buffer, sizeof(buffer), "%d. ", 1 + (p->ply + 1) / 2);
-            strcat(BestLine, buffer);
+            strbuf_addf(&BestLine, "%d. ", 1 + (p->ply + 1) / 2);
         }
 
         if (incheck) {
-            strcat(BestLine, "<ill>");
-            strcat(ShortBestLine, "<ill>");
+            strbuf_addstr(&BestLine, "<ill>");
             return;
         }
 
         const char *san = dbase_san(p, move, buffer);
-        strcat(BestLine, san);
-        strcat(BestLine, " ");
-        strcat(ShortBestLine, san);
-        strcat(ShortBestLine, " ");
+        strbuf_addstr(&BestLine, san);
+        strbuf_addstr(&BestLine, " ");
 
         /* save move to ponder on ... */
         if (depth == 1)
@@ -1210,20 +1206,21 @@ static void search_analysis_loop(Position *p, int depth) {
         search_analysis_loop(p, depth + 1);
         dbase_undo_move(p, move);
     } else if (move == M_HASHED) {
-        strcat(BestLine, "..");
-        strcat(ShortBestLine, "..");
+        strbuf_addstr(&BestLine, "..");
     } else if (move == M_NULL) {
-        strcat(BestLine, "<null>");
-        strcat(ShortBestLine, "<null>");
+        strbuf_addstr(&BestLine, "<null>");
     }
 }
 
 static void search_analyze_ht(Position *p, move_t move) {
-    search_numbered_san(p, move, BestLine, sizeof(BestLine));
-    strcat(BestLine, " ");
-    char san_buffer[16];
-    strcpy(ShortBestLine, dbase_san(p, move, san_buffer));
-    strcat(ShortBestLine, " ");
+    char numbered[32];
+
+    search_numbered_san(p, move, numbered, sizeof(numbered));
+
+    strbuf_release(&BestLine);
+    strbuf_addstr(&BestLine, numbered);
+    strbuf_addstr(&BestLine, " ");
+
     dbase_do_move(p, move);
     search_analysis_loop(p, 1);
     dbase_undo_move(p, move);
@@ -1492,11 +1489,11 @@ static void *search_iterate_int(void *x) {
                              "%2d: (%7s) %s", sd->depth,
                              utils_format_score(sd->best_score, score_as_text,
                                                 sizeof(score_as_text)),
-                             BestLine);
+                             BestLine.data);
 
                     if (PrintOK) {
                         searchio_output(sd->depth, CurTime - StartTime,
-                                        sd->best_score, BestLine,
+                                        sd->best_score, BestLine.data,
                                         sd->nodes_cnt + sd->qnodes_cnt);
 
                         any_pv_printed = true;
@@ -1524,7 +1521,7 @@ static void *search_iterate_int(void *x) {
              (sd->depth > search_mate_depth(sd->best_score) &&
               (sd->best_score < -CMLIMIT || sd->best_score > CMLIMIT)))) {
             searchio_output(sd->depth, CurTime - StartTime, sd->best_score,
-                            BestLine, sd->nodes_cnt + sd->qnodes_cnt);
+                            BestLine.data, sd->nodes_cnt + sd->qnodes_cnt);
 
             any_pv_printed = true;
         }
@@ -1619,7 +1616,7 @@ final:
         if (pv_valid && !any_pv_printed) {
             // Make sure there is a PV printed
             searchio_output(sd->depth, CurTime - StartTime, sd->best_score,
-                            BestLine, sd->nodes_cnt + sd->qnodes_cnt);
+                            BestLine.data, sd->nodes_cnt + sd->qnodes_cnt);
         }
 
         char buf1[16], buf2[16], buf3[16], buf4[16], buf5[16], buf6[16],

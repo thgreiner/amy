@@ -43,6 +43,7 @@
 #include "pgn_write.h"
 #include "random.h"
 #include "safe_malloc.h"
+#include "strbuf.h"
 #include "tree.h"
 #include "utils.h"
 #include <math.h>
@@ -198,7 +199,7 @@ static void book_up_internal(char *file_name, int verbosity) {
     int lines = 0;
 
     PGNHeader header;
-    char move[12];
+    StrBuf move;
 
     fin = fopen(file_name, "rb");
     if (fin == NULL) {
@@ -209,6 +210,8 @@ static void book_up_internal(char *file_name, int verbosity) {
     }
 
     book_close();
+
+    strbuf_init(&move);
 
     while (!pgn_scan_header(fin, &header)) {
         int result;
@@ -224,13 +227,13 @@ static void book_up_internal(char *file_name, int verbosity) {
 
         p = dbase_initial_position();
 
-        while (!pgn_scan_move(fin, move)) {
-            if (!(strlen(move) < 12)) {
-                printf("\n<%s>\n", move);
+        while (!pgn_scan_move(fin, &move)) {
+            if (!(move.len < 12)) {
+                printf("\n<%s>\n", move.data);
                 exit(1);
             }
 
-            move_t themove = dbase_parse_san(p, move);
+            move_t themove = dbase_parse_san(p, move.data);
             if (themove != M_NONE) {
                 dbase_do_move(p, themove);
                 char *eco_code = eco_get_code(p->hkey);
@@ -266,6 +269,8 @@ static void book_up_internal(char *file_name, int verbosity) {
             }
         }
     }
+
+    strbuf_release(&move);
 
     print(verbosity, "(%d)\n", lines);
     fclose(fin);

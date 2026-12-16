@@ -32,10 +32,11 @@
 #ifndef ECO_H
 #define ECO_H
 
+#include "strbuf.h"
 #include "types.h"
 
 void eco_parse_pgn(char *);
 char *eco_get_code(hash_t);
-bool eco_find_code(const Position *, char *);
+bool eco_find_code(const Position *, StrBuf *);
 
 #endif

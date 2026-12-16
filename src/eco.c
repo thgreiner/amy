@@ -38,6 +38,7 @@
 
 #include "amy.h"
 #include "dbase.h"
+#include "strbuf.h"
 #include "tree.h"
 #include "utils.h"
 
@@ -133,7 +134,7 @@ char *eco_get_code(hash_t hkey) {
     return retval;
 }
 
-bool eco_find_code(const Position *p, char *result) {
+bool eco_find_code(const Position *p, StrBuf *result) {
     int ply = 0;
     bool found = false;
 
@@ -144,7 +145,8 @@ bool eco_find_code(const Position *p, char *result) {
         }
         char *res = eco_get_code(key);
         if (res != NULL) {
-            strcpy(result, res);
+            strbuf_release(result);
+            strbuf_addstr(result, res);
             found = true;
             free(res);
         }

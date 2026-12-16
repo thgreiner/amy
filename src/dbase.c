@@ -50,6 +50,7 @@
 #include "random.h"
 #include "recog.h"
 #include "safe_malloc.h"
+#include "strbuf.h"
 #include "swap.h"
 #include "types.h"
 #include "utils.h"
@@ -2008,15 +2009,15 @@ static void dbase_read_epd(Position *p, const char *epd) {
     int rk = 7, fl = 0;
     int i;
     char *ops[MAX_EPD_OPS];
-    char *line;
+    StrBuf line;
     char san_buffer[16];
 
     /* Make a copy of the input string, since it will be destroyed
      * due to the use of strtok, sorry :-)
      */
-    line = safe_malloc(strlen(epd) + 1);
-    strcpy(line, epd);
-    char *ptr = line;
+    strbuf_init(&line);
+    strbuf_addstr(&line, epd);
+    char *ptr = line.data;
 
     for (i = 0; i < 64; i++)
         p->piece[i] = Neutral;
@@ -2212,7 +2213,7 @@ static void dbase_read_epd(Position *p, const char *epd) {
     /* free the memory allocated
      */
 
-    free(line);
+    strbuf_release(&line);
 }
 
 /**
@@ -2220,12 +2221,12 @@ static void dbase_read_epd(Position *p, const char *epd) {
  */
 
 char *dbase_make_epd(Position *p) {
-    static char epdbuffer[2048];
+    static StrBuf epd;
     const char wname[] = " PNBRQK";
     const char bname[] = " pnbrqk";
     char san_buffer[16];
 
-    char *x = epdbuffer;
+    strbuf_release(&epd);
 
     for (int i = 7; i >= 0; i--) {
         uint8_t cnt = 0;
@@ -2233,67 +2234,64 @@ char *dbase_make_epd(Position *p) {
             if (p->piece[i * 8 + j] == Neutral) {
                 cnt++;
                 if (j == 7)
-                    *(x++) = '0' + cnt;
+                    strbuf_addf(&epd, "%c", '0' + cnt);
             } else {
                 if (cnt)
-                    *(x++) = '0' + cnt;
+                    strbuf_addf(&epd, "%c", '0' + cnt);
                 cnt = 0;
                 if (p->piece[i * 8 + j] > 0)
-                    *(x++) = wname[TYPE(p->piece[i * 8 + j])];
+                    strbuf_addf(&epd, "%c", wname[TYPE(p->piece[i * 8 + j])]);
                 else
-                    *(x++) = bname[TYPE(p->piece[i * 8 + j])];
+                    strbuf_addf(&epd, "%c", bname[TYPE(p->piece[i * 8 + j])]);
             }
         }
         if (i == 0)
-            *(x++) = ' ';
+            strbuf_addstr(&epd, " ");
         else
-            *(x++) = '/';
+            strbuf_addstr(&epd, "/");
     }
     if (p->turn == White)
-        *(x++) = 'w';
+        strbuf_addstr(&epd, "w");
     else
-        *(x++) = 'b';
-    *(x++) = ' ';
+        strbuf_addstr(&epd, "b");
+    strbuf_addstr(&epd, " ");
 
     if (p->castle & CastleMask[White][0])
-        *(x++) = 'K';
+        strbuf_addstr(&epd, "K");
     if (p->castle & CastleMask[White][1])
-        *(x++) = 'Q';
+        strbuf_addstr(&epd, "Q");
     if (p->castle & CastleMask[Black][0])
-        *(x++) = 'k';
+        strbuf_addstr(&epd, "k");
     if (p->castle & CastleMask[Black][1])
-        *(x++) = 'q';
+        strbuf_addstr(&epd, "q");
     if (!p->castle)
-        *(x++) = '-';
-    *(x++) = ' ';
+        strbuf_addstr(&epd, "-");
+    strbuf_addstr(&epd, " ");
 
-    if (p->enPassant) {
-        *(x++) = 'a' + (p->enPassant & 7);
-        *(x++) = '1' + (p->enPassant >> 3);
-    } else
-        *(x++) = '-';
-    *(x++) = '\0';
+    if (p->enPassant)
+        strbuf_addf(&epd, "%c%c", 'a' + (p->enPassant & 7),
+                    '1' + (p->enPassant >> 3));
+    else
+        strbuf_addstr(&epd, "-");
 
     if (goodmove[0] != M_NONE) {
-        int i;
-        strcat(epdbuffer, " bm");
-        for (i = 0; goodmove[i] != M_NONE; i++) {
-            strcat(epdbuffer, " ");
-            strcat(epdbuffer, dbase_san(p, goodmove[i], san_buffer));
+        strbuf_addstr(&epd, " bm");
+        for (int i = 0; goodmove[i] != M_NONE; i++) {
+            strbuf_addstr(&epd, " ");
+            strbuf_addstr(&epd, dbase_san(p, goodmove[i], san_buffer));
         }
-        strcat(epdbuffer, ";");
+        strbuf_addstr(&epd, ";");
     }
 
     if (badmove[0] != M_NONE) {
-        int i;
-        strcat(epdbuffer, " am");
-        for (i = 0; badmove[i] != M_NONE; i++) {
-            strcat(epdbuffer, " ");
-            strcat(epdbuffer, dbase_san(p, badmove[i], san_buffer));
+        strbuf_addstr(&epd, " am");
+        for (int i = 0; badmove[i] != M_NONE; i++) {
+            strbuf_addstr(&epd, " ");
+            strbuf_addstr(&epd, dbase_san(p, badmove[i], san_buffer));
         }
-        strcat(epdbuffer, ";");
+        strbuf_addstr(&epd, ";");
     }
-    return epdbuffer;
+    return epd.data;
 }
 
 /*
