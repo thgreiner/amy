@@ -233,7 +233,7 @@ int main(int argc, char *argv[]) {
     print(0, "\n");
 
     /* Ensure true random behavior. */
-    random_init(utils_get_time());
+    random_init(utils_get_random_seed());
 
     utils_enable_history();
 

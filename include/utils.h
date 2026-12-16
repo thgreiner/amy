@@ -32,6 +32,7 @@
 #ifndef UTILS_H
 #define UTILS_H
 
+#include "types.h"
 #include <stdbool.h>
 #include <stddef.h>
 
@@ -51,6 +52,7 @@ char *utils_format_score(int, char *, size_t);
 int utils_score_to_xboard(int);
 char *utils_format_count(unsigned long, char *, size_t);
 unsigned long utils_get_time(void);
+ran_t utils_get_random_seed(void);
 void utils_get_tmp_file_name(char *, size_t);
 char *utils_next_token(char **, const char *);
 bool utils_is_true(const char *);

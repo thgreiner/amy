@@ -260,6 +260,25 @@ unsigned long utils_get_time(void) {
 #endif
 }
 
+ran_t utils_get_random_seed(void) {
+#ifdef HAVE__DEV_URANDOM
+    FILE *fin = fopen("/dev/urandom", "r");
+
+    if (fin) {
+        ran_t seed;
+
+        size_t items = fread(&seed, sizeof(seed), 1, fin);
+        fclose(fin);
+
+        if (items == 1) {
+            return seed;
+        }
+    }
+#endif
+
+    return (ran_t)utils_get_time();
+}
+
 /**
  * Create a filename for a temporary file
  */

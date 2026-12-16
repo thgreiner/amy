@@ -62,6 +62,8 @@ fi
 AM_CONDITIONAL([HAVE_LINENOISE],
   [test "x$ac_cv_header_termios_h" = "xyes" -a "x$ac_cv_func_tcgetattr" = "xyes"])
 
+AC_CHECK_FILES([/dev/urandom],,)
+
 dnl The hand-rolled ctypes nn_extract dylib (src/Makefile.am) links the
 dnl plain, non-fPIC objects of the Amy binary.  That only works on macOS
 dnl Apple Silicon, where objects are position-independent by default.
