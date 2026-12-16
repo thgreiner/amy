@@ -1,38 +1,56 @@
 /**
  * @file lzav.h
  *
- * @version 7.1
+ * @version 7.2
  *
- * @brief Self-contained header file for the "LZAV" in-memory data compression
+ * @brief Self-contained header file
+ * for the "LZAV" in-memory data compression
  * and decompression algorithms.
  *
- * The source code is written in ISO C99 and automatically provides full C++
- * compatibility when compiled with a C++ compiler.
+ * * The source code is written in ISO C99 and automatically provides full C++
+ * * compatibility when compiled with a C++ compiler.
  *
- * The description is available at https://github.com/avaneev/lzav
+ * The description is
+ * available at https://github.com/avaneev/lzav
  *
- * Email: aleksey.vaneev@gmail.com or info@voxengo.com
+ * Email:
+ * aleksey.vaneev@gmail.com or info@voxengo.com
  *
  * LICENSE:
  *
- * Copyright (c) 2023-2026 Aleksey Vaneev
+ * Copyright
+ * (c) 2023-2026 Aleksey Vaneev
  *
- * Permission is hereby granted, free of charge, to any person obtaining a
- * copy of this software and associated documentation files (the "Software"),
- * to deal in the Software without restriction, including without limitation
- * the rights to use, copy, modify, merge, publish, distribute, sublicense,
- * and/or sell copies of the Software, and to permit persons to whom the
- * Software is furnished to do so, subject to the following conditions:
+ * Permission is hereby granted, free of
+ * charge, to any person obtaining a
+ * copy of this software and associated
+ * documentation files (the "Software"),
+ * to deal in the Software without
+ * restriction, including without limitation
+ * the rights to use, copy, modify,
+ * merge, publish, distribute, sublicense,
+ * and/or sell copies of the
+ * Software, and to permit persons to whom the
+ * Software is furnished to do
+ * so, subject to the following conditions:
  *
- * The above copyright notice and this permission notice shall be included in
- * all copies or substantial portions of the Software.
+ * The above copyright notice and
+ * this permission notice shall be included in
+ * all copies or substantial
+ * portions of the Software.
  *
- * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
- * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
- * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
- * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
- * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
- * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT
+ * WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+ * WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND
+ * NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE
+ * LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF
+ * CONTRACT, TORT OR OTHERWISE, ARISING
+ * FROM, OUT OF OR IN CONNECTION WITH
+ * THE SOFTWARE OR THE USE OR OTHER
  * DEALINGS IN THE SOFTWARE.
  */
 
@@ -40,12 +58,17 @@
 #define LZAV_INCLUDED
 
 #define LZAV_API_VER 0x301 ///< API version; unrelated to the code version.
-#define LZAV_VER_STR "7.1" ///< LZAV source code version string.
+#define LZAV_VER_STR "7.2" ///< LZAV source code version string.
 
 /**
  * @def LZAV_FMT_MIN
- * @brief Minimum data format ID supported by the decompressor. It can be
- * defined externally as 4 to reduce the decompressor's code size.
+ * @brief Minimum data format ID supported by the
+ * decompressor. It can be
+ * defined externally as 4 to reduce the
+ * decompressor's code size. Values
+ * lower than 3 do not add older decoders,
+ * and values above 4 do not remove
+ * format-4 support.
  */
 
 #if !defined(LZAV_FMT_MIN)
@@ -54,69 +77,98 @@
 
 /**
  * @def LZAV_NS_CUSTOM
- * @brief If this macro is defined externally, all symbols will be placed
- * in the namespace specified by the macro, and they will not be placed in the
- * global namespace. WARNING: If the value defined by the macro is empty, the
- * symbols will be placed in the global namespace anyway.
+ * @brief If this macro is defined externally, all
+ * non-macro symbols will be
+ * placed in the namespace specified by the macro,
+ * and they will not be placed
+ * in the global namespace. WARNING: If the value
+ * defined by the macro is
+ * empty, the symbols will be placed in the anonymous
+ * namespace.
  */
 
 /**
  * @def LZAV_EXCEPT
- * @brief If this macro is defined externally in a C++ environment, all LZAV
- * functions will be declared without the `noexcept` specifier, and memory
- * allocation may throw an exception on error. This macro is not defined by
+ * @brief If this macro is defined externally in a C++
+ * environment, all LZAV
+ * functions will be declared without the `noexcept`
+ * specifier, and memory
+ * allocation may throw an exception on error. This
+ * macro is not defined by
  * default.
  */
 
 /**
  * @def LZAV_NOEXC
- * @brief Macro that defines the `noexcept` function specifier in a C++
- * environment (if the @ref LZAV_EXCEPT macro is undefined).
+ * @brief Macro that defines the `noexcept` function
+ * specifier in a C++
+ * environment (if the @ref LZAV_EXCEPT macro is
+ * undefined).
  */
 
 /**
  * @def LZAV_NULL
- * @brief Macro that conditionally expands to the `nullptr` keyword for
+ * @brief Macro that conditionally expands to the
+ * `nullptr` keyword for
  * compliance with C++ guidelines.
  */
 
 /**
  * @def LZAV_NS
- * @brief Macro that defines the actual implementation namespace in a C++
- * environment. Relevant symbols are also placed in the global namespace
+ * @brief Macro that defines the actual implementation
+ * namespace in a C++
+ * environment. Relevant symbols are also placed in the
+ * global namespace
  * (if @ref LZAV_NS_CUSTOM is undefined).
  */
 
 /**
  * @def LZAV_MALLOC
- * @brief Macro that defines the call to the memory allocation function.
+ * @brief Macro that defines the call to the memory
+ * allocation function.
  *
- * This macro can be defined externally if the standard `malloc` is
- * unavailable, or if the use of `operator new[]` is not desired in a C++
- * environment. The implementation must return a `T*` pointer aligned to a
- * 4-byte boundary (or a 16-byte boundary for best performance).
+ * This macro can be defined externally if the
+ * standard `malloc` is
+ * unavailable, or if using `operator new[]` is not
+ * desired in a C++
+ * environment. The implementation must return a `T*`
+ * pointer aligned to the
+ * alignment requirement of `T` (or to a 16-byte
+ * boundary for best
+ * performance); in C++, it must point to a live array of
+ * `T` objects.
  *
- * The called function should have the `noexcept` or `throw()` specifier
- * (if the @ref LZAV_EXCEPT macro is undefined).
+ * The called function should have the `noexcept` or
+ * `throw()` specifier
+ * (if the @ref LZAV_EXCEPT macro is undefined). A
+ * matching deallocation
+ * implementation should be defined via the @ref
+ * LZAV_FREE macro.
  *
- * @param s Allocation size, in bytes; a multiple of `sizeof( T )`.
- * @param T Allocation element type, for a C++ environment.
- */
+ * @param s Allocation size, in bytes; a multiple of
+ * `sizeof( T )`.
+ * @param T Allocation element type, for a C++ environment. */
 
 /**
  * @def LZAV_FREE
- * @brief Macro that defines the call to the memory deallocation function.
+ * @brief Macro that defines the call to the memory
+ * deallocation function.
  *
- * This macro can be defined externally if the standard `free` is unavailable,
- * or if the use of `operator delete[]` is not desired in a C++ environment.
+ * This macro can be defined externally if the
+ * standard `free` is unavailable,
+ * or if the use of `operator delete[]` is
+ * not desired in a C++ environment.
  *
- * @param p Pointer to the memory block to free. The caller may supply a null
- * pointer.
+ * @param p Pointer to the memory block
+ * to free, previously allocated via the
+ * @ref LZAV_MALLOC macro. The caller
+ * may supply a null pointer.
  */
 
 /**
  * @def LZAV_DEF_MALLOC
- * @brief Macro denoting that the default memory allocator is being used.
+ * @brief Macro denoting that the default memory
+ * allocator is being used.
  */
 
 #if !defined(LZAV_MALLOC)
@@ -219,7 +271,8 @@
 
 /**
  * @def LZAV_X86
- * @brief Macro that is defined if an `x86` or `x86_64` platform is detected.
+ * @brief Macro that is defined if an `x86` or `x86_64`
+ * platform is detected.
  */
 
 #if defined(i386) || defined(__i386) || defined(__i386__) || defined(_X86_) || \
@@ -233,21 +286,28 @@
 
 /**
  * @def LZAV_LITTLE_ENDIAN
- * @brief Endianness definition macro that can be used as a logical constant.
+ * @brief Endianness definition macro that can be
+ * used as a logical constant.
  *
- * When C++20 is available, this macro is defined as 0, and the actual
- * endianness is determined at compile time via std::endian::native.
- * This means that a value of 0 for this macro indicates "big-endian" or
+ * When C++20 is available, this macro is
+ * defined as 0, and the actual
+ * endianness is determined at compile time via
+ * std::endian::native.
+ * This means that a value of 0 for this macro indicates
+ * "big-endian" or
  * "unknown".
  *
- * Note that for exotic platforms, you may need to include
- * a compiler-dependent `endian.h` header before including `lzav.h` to avoid
+ * Note that for exotic platforms, you may
+ * need to include
+ * a compiler-dependent `endian.h` header before including
+ * `lzav.h` to avoid
  * using a potentially slower fallback.
  */
 
 /**
  * @def LZAV_COND_EC( vl, vb )
- * @brief Macro that emits either `vl` or `vb`, depending on the platform's
+ * @brief Macro that emits either `vl` or
+ * `vb`, depending on the platform's
  * endianness.
  */
 
@@ -303,7 +363,8 @@
 
 /**
  * @def LZAV_PTR32
- * @brief Macro denoting that pointers are likely to be 32-bit.
+ * @brief Macro denoting that pointers are likely to be
+ * 32-bit.
  */
 
 #if SIZE_MAX <= 0xFFFFFFFFUL &&                                                \
@@ -315,7 +376,8 @@
 
 /**
  * @def LZAV_ARCH64
- * @brief Macro that denotes the availability of 64-bit instructions.
+ * @brief Macro that denotes the availability of 64-bit
+ * instructions.
  */
 
 #if defined(__LP64__) || defined(_LP64) || !defined(LZAV_PTR32) ||             \
@@ -328,8 +390,10 @@
 
 /**
  * @def LZAV_LONG_COPY
- * @brief Macro that permits the use of runs of 16-byte `memcpy` operations
- * on platforms where this should not cause performance issues.
+ * @brief Macro that permits the use of runs of
+ * 16-byte `memcpy` operations
+ * on platforms where this should not cause
+ * performance issues.
  */
 
 #if defined(LZAV_ARCH64) || defined(__SSE__) || defined(__ARM_NEON) ||         \
@@ -342,12 +406,14 @@
 
 /**
  * @def LZAV_GCC_BUILTINS
- * @brief Macro that denotes the availability of GCC-style built-in functions.
+ * @brief Macro that denotes the availability of
+ * GCC-style built-in functions.
  */
 
 /**
  * @def LZAV_CPP_BIT
- * @brief Macro that denotes the availability of C++20 `bit` functions.
+ * @brief Macro that denotes the availability of C++20
+ * `bit` functions.
  */
 
 #if defined(__GNUC__) || defined(__clang__) || defined(__IBMC__) ||            \
@@ -371,14 +437,16 @@
 
 /**
  * @def LZAV_IEC16( x )
- * @brief In-place endianness-correction macro for a single 16-bit variable.
+ * @brief In-place endianness-correction macro for a
+ * single 16-bit variable.
  *
  * @param x Value to correct in-place.
  */
 
 /**
  * @def LZAV_IEC32( x )
- * @brief In-place endianness-correction macro for a single 32-bit variable.
+ * @brief In-place endianness-correction macro for a
+ * single 32-bit variable.
  *
  * @param x Value to correct in-place.
  */
@@ -425,32 +493,38 @@
 
 /**
  * @def LZAV_LIKELY( x )
- * @brief Macro that indicates an expression is likely to be true and is used
+ * @brief Macro that indicates an expression is
+ * likely to be true and is used
  * for manual micro-optimization.
  *
- * @param x Expression that is likely to evaluate to `true`.
+ * @param
+ * x Expression that is likely to evaluate to `true`.
  */
 
 /**
  * @def LZAV_UNLIKELY( x )
- * @brief Macro that indicates an expression is unlikely to be true and is
+ * @brief Macro that indicates an expression is
+ * unlikely to be true and is
  * used for manual micro-optimization.
+ *
  *
  * @param x Expression that is unlikely to evaluate to `true`.
  */
 
 /**
  * @def LZAV_LIKELY_DO
- * @brief Macro that applies the C++20 `[[likely]]` attribute to do-while
+ * @brief Macro that applies the C++20 `[[likely]]`
+ * attribute to do-while
  * loops.
  */
 
 /**
  * @def LZAV_LIKELY_DO_EXPR( x )
- * @brief Macro that indicates a likely condition and is used for manual
+ * @brief Macro that indicates a likely
+ * condition and is used for manual
  * micro-optimization of do-while loops.
  *
- * @param x Expression that is likely to evaluate to `true`.
+ * * @param x Expression that is likely to evaluate to `true`.
  */
 
 #if defined(LZAV_GCC_BUILTINS)
@@ -479,7 +553,8 @@
 
 /**
  * @def LZAV_RESTRICT
- * @brief Macro that defines the `restrict` type qualifier.
+ * @brief Macro that defines the `restrict` type
+ * qualifier.
  */
 
 #if defined(LZAV_GCC_BUILTINS) || defined(_MSC_VER)
@@ -498,7 +573,8 @@
 
 /**
  * @def LZAV_PREFETCH( a )
- * @brief Macro that prefetches data from the given memory address into the
+ * @brief Macro that prefetches data from the
+ * given memory address into the
  * CPU cache.
  *
  * @param a Prefetch address.
@@ -542,7 +618,8 @@
 
 /**
  * @def LZAV_INLINE
- * @brief Macro that defines a function as an inline function, at the
+ * @brief Macro that defines a function as an inline
+ * function, at the
  * compiler's discretion.
  */
 
@@ -569,7 +646,8 @@
 
 /**
  * @def LZAV_NO_INLINE
- * @brief Macro that defines a function as non-inline.
+ * @brief Macro that defines a function as
+ * non-inline.
  */
 
 #if defined(__cplusplus)
@@ -657,25 +735,30 @@ using namespace enum_wrapper;
 #endif // defined( LZAV_NS )
 
 /**
- * @brief Compression algorithm parameters.
+ * @brief Compression algorithm parameters (current format only).
  */
 
 enum LZAV_PARAM {
     LZAV_WIN_LEN = (1 << 22), ///< LZ77 window length, in bytes.
-    LZAV_LIT_FIN = 25,        ///< The number of literals required at the end.
+    LZAV_LIT_FIN = 25,        ///< Number of literals required at the end.
     LZAV_OFS_TH1 = (1 << 9),  ///< Reference offset threshold 1.
     LZAV_OFS_TH2 = (1 << 15), ///< Reference offset threshold 2.
-    LZAV_MR5_THR = (1 << 18), ///< `srclen` threshold for using `mref=5`.
+    LZAV_MR5_THR = (1 << 18), ///< `srclen` threshold: the default
+                              ///< compressor uses `mref=5` below it and
+                              ///< `mref=6` at or above it.
     LZAV_FMT_CUR = 4 ///< Data format identifier used by the compressor.
 };
 
 /**
  * @brief Determines the platform's endianness at runtime.
  *
- * Note that modern compilers evaluate this function at compile time,
- * resulting in branch elimination.
+ * Note that
+ * modern compilers evaluate this function at compile time,
+ * resulting in
+ * branch elimination.
  *
- * @return 1 if the platform is little-endian, 0 otherwise.
+ * @return 1 if the platform is little-endian, 0
+ * otherwise.
  */
 
 LZAV_INLINE_F int lzav_is_little_endian(void) LZAV_NOEXC {
@@ -689,21 +772,35 @@ LZAV_INLINE_F int lzav_is_little_endian(void) LZAV_NOEXC {
 
 /**
  * @brief Counts the number of consecutive leading bytes that match between
- * two buffers.
+ * * two buffers.
  *
- * It is well optimized for a wide variety of compilers and platforms, given
+ * It is well optimized for a wide variety of compilers and
+ * platforms, given
  * that the offset `o` is usually nonzero.
  *
- * Note that the supplied `o` plus 7 must not exceed the buffer bounds. In the
- * LZAV compression functions, this is always the case (`o` is limited to the
+ * Note that
+ * the supplied `o` plus 7 must not exceed the buffer bounds. In the
+ * LZAV
+ * compression functions, this is always the case (`o` is limited to the
+ *
  * minimum reference length).
  *
  * @param p1 Pointer to the first buffer.
+ *
  * @param p2 Pointer to the second buffer.
- * @param ml Maximum number of bytes to match.
- * @param o Initial offset; it can be greater than `ml`.
- * @return The number of matching leading bytes. The result is at least
- * `min(o, ml)` and at most `ml`; it is `ml` if `o` is greater than `ml`.
+ * @param ml Maximum number of bytes
+ * to match.
+ * @param o Initial offset; it can be greater than `ml`. It is
+ * assumed that
+ * the first `o` bytes match. The function starts comparing at
+ * `o`, so it does
+ * not establish that the entire returned prefix matches if
+ * `o` is greater
+ * than 0.
+ * @return The number of matching leading bytes.
+ * The result is at least
+ * `min(o, ml)` and at most `ml`; it is `ml` if `o` is
+ * greater than `ml`.
  */
 
 LZAV_INLINE_F size_t lzav_match_len(const uint8_t *const p1,
@@ -723,8 +820,11 @@ LZAV_INLINE_F size_t lzav_match_len(const uint8_t *const p1,
             if (vd != 0) {
 #if defined(LZAV_GCC_BUILTINS)
 
-                return (o + (size_t)(LZAV_COND_EC(__builtin_ctzll(vd),
-                                                  __builtin_clzll(vd)) >>
+                return (o + (size_t)(LZAV_COND_EC(
+                                         __builtin_ctzll(vd),
+                                         __builtin_clzll(vd) -
+                                             (sizeof(unsigned long long) * 8 -
+                                              64)) >>
                                      3));
 
 #elif defined(LZAV_CPP_BIT)
@@ -752,8 +852,9 @@ LZAV_INLINE_F size_t lzav_match_len(const uint8_t *const p1,
 #endif // !LZAV_LITTLE_ENDIAN
 
                 const uint64_t m = (uint64_t)0x0101010101010101;
+                const uint64_t n = (uint64_t)(((vd ^ (vd - 1)) & (m - 1)) * m);
 
-                return (o + ((((vd ^ (vd - 1)) & (m - 1)) * m) >> 56));
+                return (o + (size_t)(n >> 56));
 
 #endif // defined( _MSC_VER )
             }
@@ -783,8 +884,10 @@ LZAV_INLINE_F size_t lzav_match_len(const uint8_t *const p1,
         if (vd != 0) {
 #if defined(LZAV_GCC_BUILTINS)
 
-            return (o + (size_t)(LZAV_COND_EC(__builtin_ctz(vd),
-                                              __builtin_clz(vd)) >>
+            return (o + (size_t)(LZAV_COND_EC(
+                                     __builtin_ctz(vd),
+                                     __builtin_clz(vd) -
+                                         (sizeof(unsigned int) * 8 - 32)) >>
                                  3));
 
 #elif defined(LZAV_CPP_BIT)
@@ -804,15 +907,16 @@ LZAV_INLINE_F size_t lzav_match_len(const uint8_t *const p1,
 
         LZAV_IEC32(vd);
         const uint32_t m = 0x01010101;
+        const uint32_t n = (uint32_t)(((vd ^ (vd - 1)) & (m - 1)) * m);
 
-        return (o + ((((vd ^ (vd - 1)) & (m - 1)) * m) >> 24));
+        return (o + (size_t)(n >> 24));
 
 #endif // defined( _MSC_VER )
         }
 
 #if !defined(LZAV_ARCH64)
         o2 += 4;
-#endif // defined( LZAV_ARCH64 )
+#endif // !defined( LZAV_ARCH64 )
         o += 4;
     }
 
@@ -842,12 +946,15 @@ LZAV_INLINE_F size_t lzav_match_len(const uint8_t *const p1,
 /**
  * @brief Counts the number of matching bytes in the reverse direction.
  *
- * Note that the function assumes `p1[ -1 ] == p2[ -1 ]`.
+ * * Note that the function assumes `p1[ -1 ] == p2[ -1 ]`.
  *
- * @param p1 Origin pointer for buffer 1.
+ * @param p1
+ * Origin pointer for buffer 1.
  * @param p2 Origin pointer for buffer 2.
+ *
  * @param ml The maximum number of bytes to back-match; cannot be 0.
- * @return The number of matching prior bytes, not including the origin
+ * @return
+ * The number of matching prior bytes, not including the origin
  * position.
  */
 
@@ -885,11 +992,15 @@ LZAV_INLINE_F size_t lzav_match_len_r1(const uint8_t *p1, const uint8_t *p2,
 
 /**
  * @brief Writes a varint-encoded value to the output buffer using data
+ *
  * format 4.
  *
- * @param op Output buffer pointer.
- * @param v Integer value to write (up to `2^31 - 1`).
- * @param sv Negative shift for single-byte varint.
+ * @param op Output buffer pointer. Up to 5 output bytes can be
+ * written.
+ * @param v Integer value to write (up to `2^31 - 1`, not lesser
+ * than `sv`).
+ * @param sv Negative value bias. The varint is stored as `v -
+ * sv` value.
  * @return The output buffer pointer after writing.
  */
 
@@ -923,64 +1034,127 @@ LZAV_INLINE_F uint8_t *lzav_write_varint_4(uint8_t *op, size_t v,
 /**
  * @brief Internal LZAV block-header-writing function for data format 4.
  *
- * This internal function writes a block to the output buffer. It can be used
- * in custom compression algorithms.
+ * * This internal function writes a block to the output buffer. It can be used
+ * * in custom compression algorithms.
  *
- * The "raw" compressed data consists of any number of unnumbered "blocks".
- * A block starts with a header byte, followed by several optional bytes.
- * Bits 4-5 of the header specify the block's type.
+ * The "raw" compressed data consists
+ * of any number of unnumbered "blocks".
+ * A block starts with a header byte,
+ * followed by several optional bytes.
+ * Bits 4-5 of the header specify the
+ * block's type.
  *
- * CC00LLLL: literal block (1-6 bytes). `LLLL` is the literal length.
+ * `CC00LLLL`: literal block (1-6 bytes). `LLLL` is the
+ * literal length.
  *
- * OE01RRRR: 9-bit offset block (2-7 bytes). `RRRR` is the reference length.
+ * `OE01RRRR`: 9-bit offset block (2-7 bytes). `RRRR` is
+ * the reference length
+ * minus `mref1`.
  *
- * OE10RRRR: 15-bit offset block (3-8 bytes). It contains 2 offset-carry bits.
+ * `OE10RRRR`: 15-bit offset block
+ * (3-8 bytes). It contains 2 offset-carry
+ * bits.
  *
- * OE11RRRR: 22-bit offset block (4-9 bytes). It contains 3 offset-carry bits.
+ * `OE11RRRR`: 22-bit
+ * offset block (4-9 bytes). It contains 3 offset-carry
+ * bits.
  *
- * If `E` bit is 1 the offset value's size is reduced by 3 bits and 3 more
- * offset carry bits are available.
- *
- * If `LLLL` or `RRRR` equals 0, a value of 16 is assumed, and an additional
- * length byte follows. If, in a block, this additional byte is equal to 255,
- * the length is encoded as a 15-bit or 31-bit varint value, spanning two or
- * four bytes. The highest bit of the first 16-bit word denotes whether
- * additional higher 16 bits are present.
- *
+ * If `LLLL`
+ * or `RRRR` equals 0, a value of 16 is assumed, and an additional
+ * length
+ * byte follows (having a value minus 16). If, in a block, this
+ * additional
+ * byte equals 255, the length is encoded as a little-endian 15-bit
+ * or 31-bit
+ * varint value minus 16, spanning two or four bytes. The highest
+ * bit of the
+ * first 16-bit word denotes whether additional higher 16 bits are
+ * present.
+ * *
  * In a reference block, additional length bytes follow the offset bytes.
- * `CC` is a reference offset-carry value (the two additional bits of the
+ * * `CC` is a reference offset-carry value (the two additional bits of the
+ *
  * offset for the next reference block). Block types 2 and 3 include more
+ *
  * carry bits (in the highest bits of the offset byte).
  *
- * Note that reference offsets can be much larger than the @ref LZAV_WIN_LEN
- * constant. This is due to offset-carry bits, which create a dynamic LZ77
- * window instead of a fixed-length one. In practice, this encoding scheme
- * covers 99.5% of the offsets in the compressor's hash table at any given
- * time.
+ * If the `E` bit is
+ * 1, the offset value's size is reduced by 3 bits, and 3
+ * more offset carry
+ * bits are available. Refer to the "write a reference
+ * block" part of this
+ * function for the actual offset encoding implementation:
+ * the prose may be
+ * hard to follow.
  *
- * The overall compressed data is prefixed with a byte whose lower 4 bits
+ * Note that reference offsets can be much larger than the
+ * @ref LZAV_WIN_LEN
+ * constant. This is due to offset-carry bits, which create
+ * a dynamic LZ77
+ * window instead of a fixed-length one. In practice, this
+ * encoding scheme
+ * covers 99.5% of the offsets in the compressor's hash table
+ * at any given
+ * time. The offsets are serialized in little-endian order.
+ *
+ * * The overall compressed data is prefixed with a byte whose lower 4 bits
+ *
  * contain the minimum reference length (`mref`), and whose upper 4 bits
- * contain the data format identifier. The compressed data always ends with
- * @ref LZAV_LIT_FIN literals. The lzav_write_fin_4() function should be used
- * to finalize compression.
  *
- * Except for the last block, a literal block is always followed by a
- * reference block.
+ * contain the data format identifier.
  *
- * @param op Output buffer pointer. Must provide 16 bytes of padding on top of
- * the actual block's size.
- * @param lc Literal length, in bytes.
- * @param rc Reference length, in bytes, not less than `mref`.
- * @param d Reference offset, in bytes. It must not be zero; it may be less
+ * The compressed data always ends
+ * with a final @ref LZAV_LIT_FIN byte
+ * readable literal/padding tail. Apart
+ * from short-stream padding, the final
+ * literal block contains at least @ref
+ * LZAV_LIT_FIN literals.
+ * The lzav_write_fin_4() function should be used to
+ * finalize compression.
+ *
+ * Except for the last block, a literal block is
+ * always followed by a
+ * reference block. Stream termination depends on the
+ * supplied compressed
+ * length and the final @ref LZAV_LIT_FIN byte tail;
+ * there is no explicit end
+ * marker.
+ *
+ * @param op Output buffer pointer.
+ * Must provide 16 bytes of padding beyond
+ * the actual block size.
+ * @param
+ * lc Literal length, in bytes. It must not be greater than `2^31 - 2`.
+ *
+ * @param rc Reference length, in bytes. It must not be less than `mref1 + 1`
+ *
+ * and must not be greater than `2^31 - 2`.
+ * @param d Reference offset, in
+ * bytes. It must not be zero; it may be less
  * than `rc`, permitting overlap.
- * @param ipa Anchor pointer for literals. Must have 16 readable bytes on top
- * of `lc`.
- * @param cbpp Pointer to a pointer to the latest offset-carry block header.
- * It cannot be null, and the contained pointer cannot be null.
- * @param cshp Pointer to the offset-carry shift.
- * @param mref1 Minimum reference length minus 1, in bytes, used by the
- * compression algorithm.
- * @return The output buffer pointer after writing.
+ * This value must be smaller than
+ * @ref LZAV_WIN_LEN extended by the
+ * currently available carry bits:
+ * `d < LZAV_WIN_LEN << *cshp << ( lc != 0 ?
+ * 2 : 0 )`.
+ * @param ipa Anchor pointer for literals. Must have 16 readable
+ * bytes beyond
+ * `lc`.
+ * @param cbpp Pointer to a pointer to the latest
+ * offset-carry block header.
+ * It cannot be null, and the contained pointer
+ * cannot be null. `*cbpp` must
+ * initially point to the stream's prefix byte.
+ * * @param cshp Pointer to the offset-carry shift. `*cshp` must initially be
+ *
+ * zero. The `cshp` and `cbpp` parameters must point to the values produced by
+ * * the preceding block-writing call.
+ * @param mref1 Minimum reference length
+ * minus 1, in bytes, used by the
+ * compression algorithm. The decompressor
+ * supports `mref1` values 0 to 5.
+ * @return The output buffer pointer after
+ * writing.
  */
 
 LZAV_INLINE_F uint8_t *lzav_write_blk_4(uint8_t *op, const size_t lc, size_t rc,
@@ -1062,13 +1236,19 @@ LZAV_INLINE_F uint8_t *lzav_write_blk_4(uint8_t *op, const size_t lc, size_t rc,
 /**
  * @brief Internal LZAV finishing function for data format 4.
  *
- * This internal function writes the finishing literal block to the output
- * buffer. It can be used in custom compression algorithms.
+ * This
+ * internal function writes the finishing literal block to the output
+ * buffer.
+ * It can be used in custom compression algorithms.
  *
- * @param op Output buffer pointer.
- * @param lc Literal length, in bytes. It must not be less than
- * @ref LZAV_LIT_FIN.
- * @param ipa Anchor pointer for literals.
+ * @param op Output
+ * buffer pointer. It must have a room for `lc + 6` bytes.
+ * @param lc Literal
+ * length, in bytes. It must not be less than
+ * @ref LZAV_LIT_FIN and not
+ * greater than `2^31 - 2`.
+ * @param ipa Anchor pointer for literals; it must
+ * have `lc` readable bytes.
  * @return The output buffer pointer after writing.
  */
 
@@ -1086,13 +1266,30 @@ lzav_write_fin_4(uint8_t *op, const size_t lc,
 
 /**
  * @brief Writes a single literal block containing a short input data block
- * using data format 4.
+ * * using data format 4.
  *
- * @param op Output buffer pointer.
- * @param ip Pointer to the input data block.
- * @param srclen Length of the input data block.
- * @return The number of bytes written to `op`, plus 1 to account for the
- * stream's prefix byte.
+ * Note that for `srclen` less than @ref
+ * LZAV_LIT_FIN, the function appends
+ * zero bytes so that the physical
+ * literal/padding area is @ref LZAV_LIT_FIN
+ * bytes, while the encoded literal
+ * length remains `srclen`.
+ *
+ * @param op Output buffer pointer. It must have
+ * room for
+ * `k + max(srclen, LZAV_LIT_FIN)` bytes, where `k=1` if `srclen` is
+ * lesser
+ * than 16, or `k=2` otherwise.
+ * @param ip Pointer to the input data
+ * block.
+ * @param srclen Length of the input data block. Must be positive and
+ * not
+ * greater than 270.
+ * @return The number of bytes written to `op`, plus
+ * 1 to account for the
+ * stream's prefix byte. The prefix byte must already
+ * have been written
+ * separately.
  */
 
 LZAV_INLINE_F int lzav_write_short_4(uint8_t *const op,
@@ -1122,10 +1319,12 @@ LZAV_INLINE_F int lzav_write_short_4(uint8_t *const op,
 
 /**
  * @brief Calculates the buffer size required when the minimum reference
+ *
  * length is 5.
  *
  * @param srclen Length of the source data to be compressed.
- * @return The required allocation size for the destination compression
+ * * @return The required allocation size for the destination compression
+ *
  * buffer. The returned value is always non-negative (0 on overflow).
  */
 
@@ -1142,10 +1341,12 @@ LZAV_INLINE_F int lzav_compress_bound_mref5(const int srclen) LZAV_NOEXC {
 
 /**
  * @brief Calculates the buffer size required when the minimum reference
+ *
  * length is 6.
  *
  * @param srclen Length of the source data to be compressed.
- * @return The required allocation size for the destination compression
+ * * @return The required allocation size for the destination compression
+ *
  * buffer. The returned value is always non-negative (0 on overflow).
  */
 
@@ -1164,9 +1365,12 @@ LZAV_INLINE_F int lzav_compress_bound_mref6(const int srclen) LZAV_NOEXC {
 /**
  * @brief Calculates the buffer size required for LZAV compression.
  *
+ *
  * @param srclen Length of the source data to be compressed.
- * @return The required allocation size for the destination compression
- * buffer. The returned value is always non-negative (0 on overflow).
+ * @return The
+ * required allocation size for the destination compression
+ * buffer. The
+ * returned value is always non-negative (0 on overflow).
  */
 
 LZAV_INLINE_F int lzav_compress_bound(const int srclen) LZAV_NOEXC {
@@ -1179,10 +1383,12 @@ LZAV_INLINE_F int lzav_compress_bound(const int srclen) LZAV_NOEXC {
 
 /**
  * @brief Calculates the buffer size required for higher-ratio LZAV
+ *
  * compression.
  *
  * @param srclen Length of the source data to be compressed.
- * @return The required allocation size for the destination compression
+ * * @return The required allocation size for the destination compression
+ *
  * buffer. The returned value is always non-negative (0 on overflow).
  */
 
@@ -1193,13 +1399,16 @@ LZAV_INLINE_F int lzav_compress_bound_hi(const int srclen) LZAV_NOEXC {
 /**
  * @brief Hash table initialization function.
  *
- * This function initializes the hash table by replicating the contents of the
- * specified tuple value.
+ * This function
+ * initializes the hash table by replicating the contents of the
+ * specified
+ * tuple value.
  *
  * @param[out] ht Hash table pointer.
- * @param htsize Hash table size. The size should be a power-of-2 value, not
+ * @param htsize Hash
+ * table size. The size must be a power-of-2 value, not
  * less than 64 bytes.
- * @param[in] initv Pointer to an initialized 8-byte tuple.
+ * * @param[in] initv Pointer to an initialized 8-byte tuple.
  */
 
 LZAV_INLINE_F void
@@ -1210,8 +1419,8 @@ lzav_ht_init(uint8_t *LZAV_RESTRICT const ht, const size_t htsize,
     memcpy(ht + 16, ht, 16);
     memcpy(ht + 32, ht, 32);
 
-    uint8_t *LZAV_RESTRICT const hte = ht + htsize;
-    uint8_t *LZAV_RESTRICT htc = ht + 64;
+    uint8_t *const hte = ht + htsize;
+    uint8_t *htc = ht + 64;
 
     while
         LZAV_LIKELY(htc != hte) {
@@ -1224,12 +1433,20 @@ lzav_ht_init(uint8_t *LZAV_RESTRICT const ht, const size_t htsize,
 /**
  * @brief Calculates a hash value for the specified input words.
  *
- * @param iw1 Input word 1.
- * @param iw2 Input word 2.
- * @param sh Hash value shift, in bits. It should be chosen so that `32-sh` is
- * equal to the log2 of the hash table size.
+ *
+ * @param iw1 First input word.
+ * @param iw2 Second input word.
+ * @param sh
+ * Hash value shift, in bits. It should be chosen so that `32 - sh`
+ * is larger
+ * or equal to the log2 of the hash table size. The requirement is
+ * that the
+ * shift leaves enough significant hash bits for `hmask`, whose set
+ * bits
+ * select an aligned table offset.
  * @param hmask Hash value mask.
- * @return The masked hash value.
+ * @return
+ * The masked hash value.
  */
 
 LZAV_INLINE_F uint32_t lzav_hash(const uint32_t iw1, const uint32_t iw2,
@@ -1240,7 +1457,7 @@ LZAV_INLINE_F uint32_t lzav_hash(const uint32_t iw1, const uint32_t iw2,
 
     Seed1 ^= iw1;
     hval ^= iw2;
-    hval *= Seed1;
+    hval = (uint32_t)((hval + 0U) * Seed1);
     hval >>= sh;
 
     return (hval & hmask);
@@ -1249,13 +1466,18 @@ LZAV_INLINE_F uint32_t lzav_hash(const uint32_t iw1, const uint32_t iw2,
 /**
  * @brief Loads a secondary input word.
  *
- * The function loads a 16- or 8-bit value, depending on the `mref` parameter.
- * This function relies heavily on forced code inlining for performance.
- * Endianness correction is not applied.
+ * The function loads a 16- or
+ * 8-bit value, depending on the `mref` parameter.
+ * This function relies
+ * heavily on forced code inlining for performance.
+ * Endianness correction is
+ * not applied.
  *
- * @param[out] ov Pointer to the variable that receives the loaded value.
+ * @param[out] ov Pointer to the variable that receives the
+ * loaded value.
  * @param ip Input pointer.
- * @param mref Minimum reference length, in bytes. Only values 5 and 6 are
+ * @param mref Minimum reference
+ * length, in bytes. Only values 5 and 6 are
  * supported.
  */
 
@@ -1275,56 +1497,97 @@ LZAV_INLINE_F void lzav_load_w2(uint32_t *LZAV_RESTRICT const ov,
 /**
  * @brief LZAV compression function with an external buffer option.
  *
- * The function performs in-memory data compression using the LZAV compression
- * algorithm and the LZAV data format. The function produces "raw" compressed
- * data without a header containing the data length, identifier, or checksum.
  *
+ * The function performs in-memory data compression using the LZAV compression
+ * * algorithm and the LZAV data format. The function produces "raw" compressed
+ * * data without a header containing the data length, magic bytes, or checksum.
+ * *
  * The function relies on forced code inlining, meaning that multiple calls
- * to it throughout the code may increase the code size considerably. It is
+ * * to it throughout the code may increase the code size considerably. It is
+ *
  * recommended to wrap the call to this function in a non-inlined function.
  *
- * Note that the compression algorithm and its output for the same source data
- * may differ between LZAV versions and between big- and little-endian
- * systems. However, decompression of compressed data produced by any prior
- * compressor version will remain possible.
+ * * Note that the compression algorithm and its output for the same source data
+ * * may differ between LZAV versions and between big- and little-endian
  *
- * @param[in] src Source (uncompressed) data pointer; can be 0 if `srclen`
+ * systems. However, decompression of compressed data produced by any prior
+ *
+ * compressor version will remain possible (conditional on compiled format
+ *
+ * support, @see LZAV_FMT_MIN).
+ *
+ * @param[in] src Source (uncompressed) data
+ * pointer; can be 0 if `srclen`
  * equals 0. Address alignment is unimportant.
- * @param[out] dst Destination (compressed data) buffer pointer. It must not
- * overlap `src`. The allocated size should be at least lzav_compress_bound()
- * bytes. Address alignment is unimportant.
- * @param srclen Source data length, in bytes; can be 0. If it is 0, the
- * compressed length is assumed to be 0 as well.
- * @param dstlen Destination buffer's capacity, in bytes.
- * @param extbuf External buffer to use for the hash table; set to null to let
- * the function manage memory itself (via the standard `malloc` or `new`).
- * Supplying a pre-allocated buffer is useful if compression is performed
- * frequently during an application's operation: this reduces memory
- * allocation overhead and fragmentation. Note that access to the supplied
- * buffer is not thread-safe. The buffer's address must be aligned to a 4-byte
- * boundary. For strict compliance, it should be allocated as an array of
- * `uint32_t` elements.
+ * * @param[out] dst Destination (compressed data) buffer pointer. It must not
+ * * overlap `src`. The allocated size should be at least lzav_compress_bound()
+ * * bytes. Address alignment is unimportant.
+ * @param srclen Source data
+ * length, in bytes; can be 0. If it is 0, the
+ * compressed length is assumed
+ * to be 0 as well. Maximum value is `2^31 - 2`.
+ * @param dstlen Destination
+ * buffer's capacity, in bytes.
+ * @param extbuf External buffer to use for the
+ * hash table; set to null to let
+ * the function manage memory itself (via the
+ * standard `malloc` or `new`).
+ * Supplying a pre-allocated buffer is useful if
+ * compression is performed
+ * frequently during an application's operation:
+ * this reduces memory
+ * allocation overhead and fragmentation. Note that
+ * access to the supplied
+ * buffer is not thread-safe. The buffer's address
+ * must be aligned to a 4-byte
+ * boundary, it must not overlap `src` or `dst`.
+ * For strict compliance,
+ * it should be constructed as an array of `uint32_t`
+ * elements. Note that,
+ * depending on the source data length, the stack table
+ * can be used instead,
+ * so the supplied buffer is not necessarily used.
+ *
  * @param extbuflen Capacity of `extbuf`, in bytes; should be a power-of-2
- * value. If `extbuf` is null, this value is used as the hash table size.
- * The capacity should not be less than `4*srclen`, and for the default
- * compression ratio, it should not be greater than 1 MiB. The same
- * `extbuflen` value can be used for any smaller source data. Using smaller
- * `extbuflen` values reduces the compression ratio and, at the same time,
- * increases the compression speed. This behavior can be leveraged for
- * memory-constrained and low-performance processors.
- * @param mref Minimum back-reference length, in bytes. Only values 5 and 6
+ *
+ * value. If `extbuf` is null, this value is used as the maximum hash table
+ *
+ * size (a non-positive value selects the 1 MiB default cap; the resulting
+ *
+ * table can be smaller than the specified value). It is recommended that the
+ *
+ * capacity be at least `4*srclen` and, for the default compression ratio,
+ * no
+ * greater than 1 MiB. The same `extbuflen` value can be used for any
+ * smaller
+ * source data. Using smaller `extbuflen` values reduces the
+ * compression
+ * ratio and, at the same time, increases the compression speed.
+ * This
+ * behavior can be leveraged for memory-constrained and low-performance
+ *
+ * processors.
+ * @param mref Minimum back-reference length, in bytes. Only
+ * values 5 and 6
  * are supported.
- * @return The length of the compressed data, in bytes. The returned value is
- * 0 if `srclen` is less than or equal to 0, if `dstlen` is too small, if
- * the buffer pointers are invalid, or if there is not enough memory.
+ * @return The length of the compressed
+ * data, in bytes. The returned value is
+ * 0 if `srclen` is less than or equal
+ * to 0, if `dstlen` is too small, if
+ * the buffer pointers are invalid, or if
+ * there is not enough memory.
+ * If @ref LZAV_EXCEPT is defined, the function
+ * may throw an exception on
+ * memory allocation error.
  */
 
 LZAV_INLINE_F int lzav_compress(const void *const src, void *const dst,
                                 const int srclen, const int dstlen,
                                 void *const extbuf, const int extbuflen,
                                 const size_t mref) LZAV_NOEXC {
-    if (srclen <= 0 || src == LZAV_NULL || dst == LZAV_NULL || dstlen <= 0 ||
-        src == dst || (mref != 5 && mref != 6)) {
+    if (srclen <= 0 || srclen > 0x7FFFFFFE || src == LZAV_NULL ||
+        dst == LZAV_NULL || dstlen <= 0 || src == dst || extbuf == src ||
+        extbuf == dst || (mref != 5 && mref != 6)) {
         return (0);
     }
 
@@ -1348,8 +1611,7 @@ LZAV_INLINE_F int lzav_compress(const void *const src, void *const dst,
     uint32_t stack_buf[2048];        // On-stack hash table.
     uint32_t *alloc_buf = LZAV_NULL; // Hash table allocated on the heap.
 
-    uint8_t *LZAV_RESTRICT ht =
-        (uint8_t *)stack_buf; // The actual hash table pointer.
+    uint8_t *ht = (uint8_t *)stack_buf; // The actual hash table pointer.
 
     size_t htsize; // Hash table's size in bytes (power of 2).
     htsize = (1 << 7) * sizeof(uint32_t) * 4;
@@ -1552,20 +1814,29 @@ fin:
 /**
  * @brief Wrapper function for lzav_compress() with `mref` equal to 5.
  *
+ *
  * See the lzav_compress() function for a more detailed description.
  *
- * Note that the lzav_compress_bound_mref5() function should be used to obtain
- * the size bound of the `dst` buffer.
+ * Note
+ * that the lzav_compress_bound_mref5() function should be used to obtain
+ * the
+ * size bound of the `dst` buffer.
  *
- * @param[in] src Source (uncompressed) data pointer.
- * @param[out] dst Destination (compressed data) buffer pointer. It must not
+ * @param[in] src Source (uncompressed)
+ * data pointer.
+ * @param[out] dst Destination (compressed data) buffer
+ * pointer. It must not
  * overlap `src`. The allocated size should be at least
- * lzav_compress_bound_mref5() bytes.
- * @param srclen Source data length, in bytes.
+ * * lzav_compress_bound_mref5() bytes.
+ * @param srclen Source data length, in
+ * bytes.
  * @param dstlen Destination buffer's capacity, in bytes.
- * @param extbuf External buffer to use for the hash table.
- * @param extbuflen Capacity of `extbuf`, in bytes.
- * @return The length of the compressed data, in bytes.
+ * @param
+ * extbuf External buffer to use for the hash table.
+ * @param extbuflen
+ * Capacity of `extbuf`, in bytes.
+ * @return The length of the compressed data,
+ * in bytes.
  */
 
 LZAV_INLINE int lzav_compress_mref5(const void *const src, void *const dst,
@@ -1578,20 +1849,29 @@ LZAV_INLINE int lzav_compress_mref5(const void *const src, void *const dst,
 /**
  * @brief Wrapper function for lzav_compress() with `mref` equal to 6.
  *
+ *
  * See the lzav_compress() function for a more detailed description.
  *
- * Note that the lzav_compress_bound_mref6() function should be used to obtain
- * the size bound of the `dst` buffer.
+ * Note
+ * that the lzav_compress_bound_mref6() function should be used to obtain
+ * the
+ * size bound of the `dst` buffer.
  *
- * @param[in] src Source (uncompressed) data pointer.
- * @param[out] dst Destination (compressed data) buffer pointer. It must not
+ * @param[in] src Source (uncompressed)
+ * data pointer.
+ * @param[out] dst Destination (compressed data) buffer
+ * pointer. It must not
  * overlap `src`. The allocated size should be at least
- * lzav_compress_bound_mref6() bytes.
- * @param srclen Source data length, in bytes.
+ * * lzav_compress_bound_mref6() bytes.
+ * @param srclen Source data length, in
+ * bytes.
  * @param dstlen Destination buffer's capacity, in bytes.
- * @param extbuf External buffer to use for the hash table.
- * @param extbuflen Capacity of `extbuf`, in bytes.
- * @return The length of the compressed data, in bytes.
+ * @param
+ * extbuf External buffer to use for the hash table.
+ * @param extbuflen
+ * Capacity of `extbuf`, in bytes.
+ * @return The length of the compressed data,
+ * in bytes.
  */
 
 LZAV_INLINE int lzav_compress_mref6(const void *const src, void *const dst,
@@ -1604,20 +1884,30 @@ LZAV_INLINE int lzav_compress_mref6(const void *const src, void *const dst,
 /**
  * @brief Default LZAV compression function.
  *
- * The function performs in-memory data compression using the LZAV compression
- * algorithm with the default settings.
+ * The function performs
+ * in-memory data compression using the LZAV compression
+ * algorithm with the
+ * default settings.
  *
- * See the lzav_compress() function for a more detailed description.
+ * See the lzav_compress() function for a more detailed
+ * description.
  *
  * @param[in] src Source (uncompressed) data pointer.
+ *
  * @param[out] dst Destination (compressed data) buffer pointer. It must not
+ *
  * overlap `src`. The allocated size should be at least lzav_compress_bound()
+ *
  * bytes.
  * @param srclen Source data length, in bytes.
- * @param dstlen Destination buffer's capacity, in bytes.
- * @return The length of the compressed data, in bytes. The returned value is
- * 0 if `srclen` is less than or equal to 0, if `dstlen` is too small, or if
- * there is not enough memory.
+ * @param dstlen
+ * Destination buffer's capacity, in bytes.
+ * @return The length of the
+ * compressed data, in bytes. The returned value is
+ * 0 if `srclen` is less
+ * than or equal to 0, if `dstlen` is too small, or if
+ * there is not enough
+ * memory.
  */
 
 LZAV_INLINE int lzav_compress_default(const void *const src, void *const dst,
@@ -1633,9 +1923,11 @@ LZAV_INLINE int lzav_compress_default(const void *const src, void *const dst,
 /**
  * @brief Calculates the estimated size of an LZAV block.
  *
- * @param lc Literal length, in bytes.
+ * @param lc
+ * Literal length, in bytes.
  * @param d Reference offset.
- * @param csh Offset-carry bit count.
+ * @param csh
+ * Offset-carry bit count.
  * @return The estimated block size.
  */
 
@@ -1652,8 +1944,9 @@ LZAV_INLINE_F size_t lzav_est_blksize(const size_t lc, size_t d,
 /**
  * @brief Inserts a tuple into a hash-table bucket (8-bucket hash table).
  *
- * @param hp Pointer to the hash-table bucket.
- * @param iw1 Initial source bytes.
+ * * @param hp Pointer to the hash-table bucket.
+ * @param iw1 Initial source
+ * bytes.
  * @param ipo Source data offset, in bytes.
  */
 
@@ -1674,18 +1967,31 @@ LZAV_INLINE_F void lzav_ht_insert8(uint32_t *const hp, const uint32_t iw1,
 /**
  * @brief Higher-ratio LZAV compression function (much slower).
  *
- * The function performs in-memory data compression using the higher-ratio
- * LZAV compression algorithm.
+ * The
+ * function performs in-memory data compression using the higher-ratio
+ * LZAV
+ * compression algorithm.
  *
- * @param[in] src Source (uncompressed) data pointer.
- * @param[out] dst Destination (compressed data) buffer pointer. It must not
+ * @param[in] src Source (uncompressed) data
+ * pointer.
+ * @param[out] dst Destination (compressed data) buffer pointer. It
+ * must not
  * overlap `src`. The allocated size should be at least
+ *
  * lzav_compress_bound_hi() bytes.
- * @param srclen Source data length, in bytes.
- * @param dstlen Destination buffer's capacity, in bytes.
- * @return The length of the compressed data, in bytes. The returned value is
- * 0 if `srclen` is less than or equal to 0, if `dstlen` is too small, if
- * the buffer pointers are invalid, or if there is not enough memory.
+ * @param srclen Source data length, in
+ * bytes. Maximum value is `2^31 - 2`.
+ * @param dstlen Destination buffer's
+ * capacity, in bytes.
+ * @return The length of the compressed data, in bytes.
+ * The returned value is
+ * 0 if `srclen` is less than or equal to 0, if
+ * `dstlen` is too small, if
+ * the buffer pointers are invalid, or if there is
+ * not enough memory.
+ * If @ref LZAV_EXCEPT is defined, the function may throw
+ * an exception on
+ * memory allocation error.
  */
 
 LZAV_NO_INLINE int lzav_compress_hi(const void *const src, void *const dst,
@@ -1693,8 +1999,9 @@ LZAV_NO_INLINE int lzav_compress_hi(const void *const src, void *const dst,
                                     const int dstlen) LZAV_NOEXC {
     const int dstbound = lzav_compress_bound_hi(srclen);
 
-    if (srclen <= 0 || src == LZAV_NULL || dst == LZAV_NULL || dstlen <= 0 ||
-        src == dst || dstbound == 0 || dstlen < dstbound) {
+    if (srclen <= 0 || srclen > 0x7FFFFFFE || src == LZAV_NULL ||
+        dst == LZAV_NULL || dstlen <= 0 || src == dst || dstbound == 0 ||
+        dstlen < dstbound) {
         return (0);
     }
 
@@ -1723,9 +2030,7 @@ LZAV_NO_INLINE int lzav_compress_hi(const void *const src, void *const dst,
         return (0);
     }
 
-    uint8_t *LZAV_RESTRICT const ht =
-        (uint8_t *)alloc_buf; // The actual
-                              // hash table pointer.
+    uint8_t *const ht = (uint8_t *)alloc_buf; // The actual hash table pointer.
 
     const size_t htbsize = 8 * 8; // Hash-table bucket size, in bytes.
     const uint32_t hmask = (uint32_t)((htsize - 1) ^ (htbsize - 1));
@@ -1960,9 +2265,11 @@ LZAV_NO_INLINE int lzav_compress_hi(const void *const src, void *const dst,
 
 /**
  * @typedef lzav_shift_t
- * @brief Defines a type for shift-count variables, depending on the platform.
+ * @brief Defines a type for shift-count variables,
+ * depending on the platform.
  *
- * This specialization prevents implicit type conversions.
+ * This specialization prevents implicit type
+ * conversions.
  */
 
 #if defined(LZAV_X86)
@@ -1977,32 +2284,43 @@ typedef size_t lzav_shift_t;
 
 /**
  * @def LZAV_RLE_INIT8( incvar )
- * @brief Defines a set of instructions for short-distance copying.
+ * @brief Defines a set of instructions for
+ * short-distance copying.
  *
- * Copies 8 bytes from `ipd` to `op`, depending on the distance `d`. Initiates
- * further RLE replication in 8-byte blocks.
+ * Copies 8 bytes from `ipd` to `op`, depending on
+ * the distance `d` (which
+ * must be less than 16). Initiates further RLE
+ * replication in 8-byte blocks.
  *
- * @param incvar The name of the variable that receives the required `ipd`
+ * @param incvar The name of the variable
+ * that receives the required `ipd`
  * increment in bytes.
  */
 
 /**
  * @def LZAV_SET_IPD_CV_4( x, v, sh )
- * @brief Macro that defines `ipd` as a pointer to the back-reference, checks
- * bounds, and updates the carry bit variables (for data format 4).
+ * @brief Macro that defines `ipd` as
+ * a pointer to the back-reference, checks
+ * bounds, and updates the carry bit
+ * variables (for data format 4).
  *
  * @param x Reference offset.
- * @param v Next `cv` value.
+ * @param v
+ * Next `cv` value.
  * @param sh Next `csh` value.
  */
 
 /**
  * @def LZAV_LOAD_VARINT_4( cvar )
- * @brief Macro that loads a varint-encoded value (stored in data format 4)
- * from `ip` and puts it to `cvar`.
+ * @brief Macro that loads a
+ * varint-encoded value (stored in data format 4)
+ * from `ip` and puts it to
+ * `cvar`.
  *
- * The `cvar` variable's value will be replaced. The code reads up to 4
+ * The `cvar` variable's value will be replaced. The code reads up
+ * to 4
  * additional bytes, forming a value strictly less than `2^31`.
+ *
  *
  * @param cvar Name of the variable that receives the varint value.
  */
@@ -2010,21 +2328,30 @@ typedef size_t lzav_shift_t;
 /**
  * @brief Internal LZAV decompression function for data format 4.
  *
- * The function decompresses "raw" data previously compressed into LZAV data
+ * The
+ * function decompresses "raw" data previously compressed into LZAV data
+ *
  * format 4.
  *
- * This function should not be called directly since it does not check the
+ * This function should not be called directly since it does not
+ * check the
  * format identifier.
  *
- * @param[in] src Source (compressed) data pointer.
+ * @param[in] src Source (compressed) data
+ * pointer.
  * @param[out] dst Destination (decompressed data) buffer pointer.
- * @param srclen Source data length, in bytes.
- * @param dstlen Expected destination data length, in bytes.
- * @param[out] pwl Pointer to a variable that receives the number of bytes
- * written to the destination buffer (until an error occurs or the end of the
+ * * @param srclen Source data length, in bytes.
+ * @param dstlen Expected
+ * destination data length, in bytes.
+ * @param[out] pwl Pointer to a variable
+ * that receives the number of bytes
+ * written to the destination buffer (until
+ * an error occurs or the end of the
  * buffer is reached).
- * @return The length of the decompressed data, in bytes, or any negative
- * value if an error occurs.
+ * @return The
+ * length of the decompressed data, in bytes, or any negative
+ * value if an
+ * error occurs.
  */
 
 LZAV_NO_INLINE int lzav_decompress_4(const void *const src, void *const dst,
@@ -2041,8 +2368,6 @@ LZAV_NO_INLINE int lzav_decompress_4(const void *const src, void *const dst,
     }
 
     const size_t litfin = 25; // The number of literals in the final block.
-                              // Also used in `ipet + litfin` (compressed data
-                              // boundary) to reduce variable usage.
 
     const uint8_t *LZAV_RESTRICT ip =
         (const uint8_t *)src; // Compressed data pointer.
@@ -2116,18 +2441,18 @@ LZAV_NO_INLINE int lzav_decompress_4(const void *const src, void *const dst,
 
     while
         LZAV_LIKELY(ip < ipet) {
-            const uint8_t *ipd; // Source data pointer.
-            size_t cc;          // Byte copy count.
+            size_t cc; // Byte copy count.
 
             if LZAV_LIKELY ((bh & 0x30) != 0) // Block type != 0.
             {
-                size_t bt; // Block type (3 bits).
+                const uint8_t *ipd; // Source data pointer.
+                size_t bt;          // Block type (3 bits).
 
-                static const uint32_t rleinc1[16] = {0, 1, 2, 1, 0, 4, 4, 4,
-                                                     4, 4, 4, 4, 4, 4, 4, 4};
+                static const uint8_t rleinc1[16] = {0, 1, 2, 1, 0, 4, 4, 4,
+                                                    4, 4, 4, 4, 4, 4, 4, 4};
 
-                static const uint32_t rleinc2[16] = {0, 1, 2, 2, 4, 3, 2, 1,
-                                                     8, 8, 8, 8, 8, 8, 8, 8};
+                static const uint8_t rleinc2[16] = {0, 1, 2, 2, 4, 3, 2, 1,
+                                                    8, 8, 8, 8, 8, 8, 8, 8};
 
             refblk:
                 ip++;
@@ -2283,6 +2608,8 @@ LZAV_NO_INLINE int lzav_decompress_4(const void *const src, void *const dst,
                 return (LZAV_E_DSTOOB);
             }
 
+            const uint8_t *LZAV_RESTRICT ipd; // Source data pointer.
+
             size_t ncv = bh >> 6; // Additional offset-carry bits.
             ip++;
             cc = bh & 15;
@@ -2423,45 +2750,63 @@ err_dstlen:
 
 /**
  * @def LZAV_SET_IPD_CV( x, v, sh )
- * @brief Macro that defines `ipd` as a pointer to the back-reference, checks
- * bounds, and updates the carry bit variables.
+ * @brief Macro that defines `ipd` as a
+ * pointer to the back-reference, checks
+ * bounds, and updates the carry bit
+ * variables.
  *
  * @param x Reference offset.
  * @param v Next `cv` value.
+ *
  * @param sh Next `csh` value.
  */
 
 /**
  * @def LZAV_LOAD_VARINT( cvar, sh0 )
- * @brief Macro that loads a varint-encoded value from `ip` and adds it to
+ * @brief Macro that loads a
+ * varint-encoded value from `ip` and adds it to
  * `cvar`.
  *
- * The `cvar` variable should contain the least significant `sh0` bits of the
- * value. The code reads up to 4 additional bytes, forming a value strictly
- * less than `2^(sh0+24)`.
+ * The `cvar`
+ * variable should contain the least significant `sh0` bits of the
+ * value. The
+ * code reads up to 4 additional bytes, forming a value strictly
+ * less than
+ * `2^(sh0+24)`.
  *
- * @param cvar Name of the variable that receives the varint value.
- * @param sh0 The number of least significant bits already present in `cvar`.
+ * @param cvar Name of the variable that receives the varint
+ * value.
+ * @param sh0 The number of least significant bits already present in
+ * `cvar`.
  */
 
 /**
  * @brief Internal LZAV decompression function for data format 3.
  *
- * The function decompresses "raw" data previously compressed into LZAV data
+ * The
+ * function decompresses "raw" data previously compressed into LZAV data
+ *
  * format 3.
  *
- * This function should not be called directly since it does not check the
+ * This function should not be called directly since it does not
+ * check the
  * format identifier.
  *
- * @param[in] src Source (compressed) data pointer.
+ * @param[in] src Source (compressed) data
+ * pointer.
  * @param[out] dst Destination (decompressed data) buffer pointer.
- * @param srclen Source data length, in bytes.
- * @param dstlen Expected destination data length, in bytes.
- * @param[out] pwl Pointer to a variable that receives the number of bytes
- * written to the destination buffer (until an error occurs or the end of the
+ * * @param srclen Source data length, in bytes.
+ * @param dstlen Expected
+ * destination data length, in bytes.
+ * @param[out] pwl Pointer to a variable
+ * that receives the number of bytes
+ * written to the destination buffer (until
+ * an error occurs or the end of the
  * buffer is reached).
- * @return The length of the decompressed data, in bytes, or any negative
- * value if an error occurs.
+ * @return The
+ * length of the decompressed data, in bytes, or any negative
+ * value if an
+ * error occurs.
  */
 
 LZAV_NO_INLINE int lzav_decompress_3(const void *const src, void *const dst,
@@ -2538,12 +2883,12 @@ LZAV_NO_INLINE int lzav_decompress_3(const void *const src, void *const dst,
 
     while
         LZAV_LIKELY(ip < ipet) {
-            const uint8_t *ipd; // Source data pointer.
-            size_t cc;          // Byte copy count.
+            size_t cc; // Byte copy count.
 
             if LZAV_LIKELY ((bh & 0x30) != 0) // Block type != 0.
             {
-                size_t bt; // Block type.
+                const uint8_t *ipd; // Source data pointer.
+                size_t bt;          // Block type.
 
             refblk:
                 ip++;
@@ -2686,6 +3031,8 @@ LZAV_NO_INLINE int lzav_decompress_3(const void *const src, void *const dst,
                 *pwl = (int)(op - (uint8_t *)dst);
                 return (LZAV_E_DSTOOB);
             }
+
+            const uint8_t *LZAV_RESTRICT ipd; // Source data pointer.
 
             size_t ncv = bh >> 6; // Additional offset-carry bits.
             ip++;
@@ -2838,21 +3185,42 @@ err_dstlen:
 #endif // LZAV_FMT_MIN < 4
 
 /**
- * @brief LZAV decompression function (partial).
+ * @brief Partial LZAV decompression function.
  *
- * The function performs partial decompression of "raw" data previously
- * compressed into the LZAV data format, and can also be used for data
- * recovery. For example, this function can be used to decompress only an
- * initial segment of a larger data block.
+ * This function performs
+ * partial decompression of "raw" data that was
+ * previously compressed into
+ * the LZAV data format, and it can also be used
+ * for data recovery. For
+ * example, it can decompress only an initial segment
+ * of a larger data block.
+ * *
+ * WARNING: A return value of zero is ambiguous: it can mean invalid
  *
- * @param[in] src Source (compressed) data pointer; can be 0 if `srclen` is 0.
- * Address alignment is unimportant.
- * @param[out] dst Destination (decompressed data) buffer pointer. It must not
- * overlap `src`. Address alignment is unimportant.
- * @param srclen Source data length, in bytes; can be 0.
- * @param dstlen Destination buffer length, in bytes; can be 0.
- * @return The length of the decompressed data, in bytes. The returned value
- * is always non-negative; error codes are not returned.
+ * parameters, an unsupported format, insufficient source data, an invalid
+ *
+ * `mref`, or no recoverable output. A positive result does not establish that
+ * * the stream is valid or that decompression is complete.
+ *
+ * @param[in] src
+ * Source (compressed) data pointer; can be 0 if `srclen` is 0.
+ * Address
+ * alignment is unimportant.
+ * @param[out] dst Destination (decompressed data)
+ * buffer pointer. It must not
+ * overlap `src`. Address alignment is
+ * unimportant.
+ * @param srclen Source data length, in bytes; it can be 0.
+ *
+ * @param dstlen Destination buffer length, in bytes; it can be 0.
+ * @return
+ * The length of the decompressed data, in bytes. The returned value
+ * is
+ * always non-negative; error codes are not returned (errors after partial
+ *
+ * output are collapsed into a byte count). Destination contents beyond the
+ *
+ * returned length are unspecified.
  */
 
 LZAV_INLINE_F int lzav_decompress_partial(const void *const src,
@@ -2882,34 +3250,59 @@ LZAV_INLINE_F int lzav_decompress_partial(const void *const src,
 /**
  * @brief LZAV decompression function.
  *
- * The function decompresses "raw" data previously compressed into the LZAV
+ * The function decompresses "raw"
+ * data previously compressed into the LZAV
  * data format.
  *
- * Note that while the function performs checks to avoid OOB memory accesses
- * and verifies the decompressed data length, these checks do not strictly
- * guarantee valid decompression. In cases where the compressed data is stored
- * long-term without embedded data integrity mechanisms (e.g., a database
- * without RAID 1 redundancy, a binary container without a digital signature
- * or CRC), a checksum (hash) of the original uncompressed data should be
- * stored and then compared with the checksum of the decompressed data. Also,
- * a separate checksum (hash) of an application-defined header, which contains
- * the uncompressed and compressed data lengths, should be checked before
- * decompression. The high-performance `komihash` hash function can be used to
- * obtain a hash value of the data.
+ * Note that
+ * while the function performs checks to avoid OOB memory accesses
+ * and
+ * verifies the decompressed data length, these checks do not strictly
  *
- * @param[in] src Source (compressed) data pointer; can be 0 if `srclen` is 0.
+ * guarantee valid decompression. In cases where the compressed data is stored
+ * * long-term without embedded data integrity mechanisms (e.g., a database
+ *
+ * without RAID 1 redundancy, a binary container without a digital signature
+ *
+ * or CRC), a checksum (hash) of the original uncompressed data should be
+ *
+ * stored and then compared with the checksum of the decompressed data. Also,
+ *
+ * a separate checksum (hash) of an application-defined header, which contains
+ * * the uncompressed and compressed data lengths, should be checked before
+ *
+ * decompression. The high-performance `komihash` hash function can be used to
+ * * obtain a hash value of the data.
+ *
+ * Note: the decompressor can leave
+ * partially written output on a negative
+ * return; the failure is not
+ * transactional.
+ *
+ * @param[in] src Source (compressed) data pointer; can be
+ * 0 if `srclen` is 0.
  * Address alignment is unimportant.
- * @param[out] dst Destination (decompressed data) buffer pointer. It must
- * not overlap `src`. Address alignment is unimportant.
- * @param srclen Source data length, in bytes; can be 0.
- * @param dstlen Expected destination data length, in bytes; can be 0.
- * It should not be confused with the actual size of the destination buffer
+ * @param[out] dst
+ * Destination (decompressed data) buffer pointer. It must
+ * not overlap `src`.
+ * Address alignment is unimportant.
+ * @param srclen Source data length, in
+ * bytes; can be 0.
+ * @param dstlen Expected destination data length, in bytes;
+ * can be 0.
+ * It should not be confused with the actual size of the
+ * destination buffer
  * (which may be larger).
- * @return The length of the decompressed data, in bytes, or any negative
- * value if an error occurs. The returned value is always negative if the
- * resulting decompressed data length differs from `dstlen`. This means that
- * error handling requires just a check for a negative return value (see the
- * LZAV_ERROR enum for possible values).
+ * @return The length of the
+ * decompressed data, in bytes, or any negative
+ * value if an error occurs. The
+ * returned value is always negative if the
+ * resulting decompressed data
+ * length differs from `dstlen`. This means that
+ * error handling requires just
+ * a check for a negative return value (see the
+ * LZAV_ERROR enum for possible
+ * values).
  */
 
 LZAV_INLINE_F int lzav_decompress(const void *const src, void *const dst,
