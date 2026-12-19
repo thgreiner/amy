@@ -117,6 +117,13 @@ void next_enter_node(SearchData *sd) {
     heap_push_section(sd->non_tactical_moves_heap);
 }
 
+void next_reset_node(SearchData *sd) {
+    SearchStatus *st = sd->current;
+
+    st->st_phase = HashMove;
+    st->st_generated = 0;
+}
+
 void next_leave_node(SearchData *sd) {
     heap_pop_section(sd->moves_heap);
     heap_pop_section(sd->non_tactical_moves_heap);

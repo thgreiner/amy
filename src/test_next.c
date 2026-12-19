@@ -291,6 +291,9 @@ static void test_next_evasion(void) {
      * interpositions. Legal: Kd2, Ke2, Kf2, Rb1.
      */
     test_next_evasion_position("1R6/8/8/2r5/8/8/8/r3K3 w - - 0 1");
+
+    test_next_evasion_position_strict(
+        "rnbqk1nr/pppp1ppp/8/4p3/1bPP3/8/PPP2PPP/RNBQKBNR w - KQkq");
 }
 
 static void test_next_evasion_double_check(void) {
@@ -353,9 +356,6 @@ static void test_next_evasion_double_check_sliders(void) {
      * though the rook on a5 kept checking the king.
      */
     test_next_evasion_position_strict("6b1/8/8/r6/1R6/8/K7/N6k w - - 0 1");
-
-    test_next_evasion_position_strict(
-        "rnbqk1nr/pppp1ppp/8/4p3/1bPP3/8/PPP2PPP/RNBQKBNR w - KQkq");
 }
 
 static unsigned long test_next_search_fully(SearchData *sd, int depth) {

@@ -122,21 +122,23 @@ static const int ResearchWindow = 1500;
  * search tree data
  */
 
-OPTIONAL_ATOMIC int MaxDepth;
+OPTIONAL_ATOMIC static int MaxDepth;
 
-OPTIONAL_ATOMIC unsigned long RCExt, ChkExt, DiscExt, DblExt, SingExt, PPExt,
-    ZZExt;
-OPTIONAL_ATOMIC unsigned long NMTry, NMCut;
-unsigned long HardLimit, SoftLimit, SoftLimit2;
-unsigned long StartTime, WallTimeStart;
-unsigned long CurTime;
+OPTIONAL_ATOMIC static unsigned long RCExt, ChkExt, DiscExt, DblExt, SingExt,
+    PPExt, ZZExt;
+OPTIONAL_ATOMIC static unsigned long NMTry, NMCut;
+OPTIONAL_ATOMIC static unsigned long DepthReds;
+
+static unsigned long HardLimit, SoftLimit, SoftLimit2;
+static unsigned long StartTime, WallTimeStart;
+static unsigned long CurTime;
 unsigned long FHTime;
 
 bool AbortSearch;
-bool NeedTime = false;
-int PrintOK;
+static bool NeedTime = false;
+static int PrintOK;
 static int MaxSearchDepth = MAX_TREE_SIZE - 1;
-int DoneAtRoot;
+static int DoneAtRoot;
 static int EGTBDepth = 0;
 
 static int NodesPerCheck;
@@ -678,6 +680,18 @@ static void search_print_moves_leading_to_position(SearchData *sd) {
 }
 #endif
 
+static int search_next_node_type(int node_type) {
+    switch (node_type) {
+    case AllNode:
+        return CutNode;
+    case CutNode:
+    case CutNodeNoNull:
+        return AllNode;
+    default:
+        return PVNode;
+    }
+}
+
 /*
  * The main search_negascout routine with handles things like
  * search extensions, hash table lookup etc.
@@ -685,30 +699,19 @@ static void search_print_moves_leading_to_position(SearchData *sd) {
  * It recursively calls itself until depth is exhausted.
  * Than `search_quies` is called.
  */
-static int search_negascout(SearchData *sd, const int alpha, const int beta,
-                            const int depth, int node_type) {
+static int search_negascout_internal(SearchData *sd, const int alpha,
+                                     const int beta, const int depth,
+                                     int node_type) {
     Position *p = sd->position;
-    SearchStatus *st;
     int best = -INF;
     move_t bestm = M_NONE;
-    int tmp;
-    int talpha;
-    int lmove;
-    move_t move;
     int extend = 0;
     bool threat = false;
-    int next_type;
     bool was_futile = false;
-#if FUTILITY
-    int is_futile;
-    int optimistic = 0;
-#endif
 #ifdef FORENSICS
     unsigned int moves_tried = 0;
     unsigned long nodes_at_start = sd->nodes_cnt + sd->qnodes_cnt;
 #endif
-
-    next_enter_node(sd);
 
     sd->nodes_cnt++;
     TotalNodes++;
@@ -742,9 +745,11 @@ static int search_negascout(SearchData *sd, const int alpha, const int beta,
      * Check the hashtable
      */
 
-    st = sd->current;
+    SearchStatus *st = sd->current;
 
     HTry++;
+    int tmp;
+
 #if MP
     switch (ht_probe(p->hkey, &tmp, depth, &(st->st_hashmove), &threat, sd->ply,
                      sd->localHashTable))
@@ -848,8 +853,9 @@ static int search_negascout(SearchData *sd, const int alpha, const int beta,
                 if (next_depth < 0) {
                     nms = search_quies(sd, beta - 1, beta, 0);
                 } else {
-                    nms = search_negascout(sd, beta - 1, beta, next_depth,
-                                           CutNodeNoNull);
+                    nms = search_negascout_internal(sd, beta - 1, beta,
+                                                    next_depth, CutNodeNoNull);
+                    next_reset_node(sd);
                 }
 
                 if (nms >= beta) {
@@ -867,26 +873,19 @@ static int search_negascout(SearchData *sd, const int alpha, const int beta,
     }
 #endif /* NULLMOVE */
 
-    lmove = (p->actLog - 1)->gl_Move;
-    int reduce_extensions = (sd->ply > 2 * sd->depth);
+    int lmove = (p->actLog - 1)->gl_Move;
+    int reduce_extensions = (sd->ply > 3 * sd->depth / 2);
 
-    talpha = alpha;
-
-    switch (node_type) {
-    case AllNode:
-        next_type = CutNode;
-        break;
-    case CutNode:
-    case CutNodeNoNull:
-        next_type = AllNode;
-        break;
-    default:
-        next_type = PVNode;
-        break;
+    if (reduce_extensions) {
+        DepthReds++;
     }
 
+    int talpha = alpha;
+    int next_type = search_next_node_type(node_type);
+
 #if FUTILITY
-    is_futile = !incheck && !threat && alpha < CMLIMIT && alpha > -CMLIMIT;
+    int is_futile = !incheck && !threat && alpha < CMLIMIT && alpha > -CMLIMIT;
+    int optimistic = 0;
     if (is_futile) {
         optimistic = eval_material_balance(p) + p->maxpos_state[p->turn].maxpos;
     }
@@ -898,24 +897,22 @@ static int search_negascout(SearchData *sd, const int alpha, const int beta,
      */
 
     if (depth > 3 * OnePly && ((alpha + 1) != beta) &&
-        st->st_hashmove != M_NULL && /* !incheck && */
-        !dbase_legal_move(p, st->st_hashmove)) {
-        search_negascout(sd, alpha, beta, depth / 2, PVNode);
+        st->st_hashmove != M_NULL && !dbase_legal_move(p, st->st_hashmove)) {
+        search_negascout_internal(sd, alpha, beta, depth / 2, PVNode);
         st->st_hashmove = sd->pv_save[sd->ply + 1];
+
+        next_reset_node(sd);
     }
 
     /*
      * Search all legal moves
      */
+    move_t move;
     while ((move = incheck ? next_evasion(sd) : next_move(sd)) != M_NONE) {
         int next_depth = extend;
 
         if (move & M_CANY && !dbase_may_castle(p, move))
             continue;
-
-#ifdef FORENSICS
-        moves_tried++;
-#endif
 
         /*
          * recapture extension
@@ -925,7 +922,7 @@ static int search_negascout(SearchData *sd, const int alpha, const int beta,
             M_TO(move) == M_TO(lmove) &&
             search_is_recapture(p->piece[M_TO(move)],
                                 (p->actLog - 1)->gl_Piece)) {
-            RCExt += 1;
+            RCExt++;
             next_depth += ExtendRecapture[TYPE(p->piece[M_TO(move)])];
         }
 
@@ -933,7 +930,7 @@ static int search_negascout(SearchData *sd, const int alpha, const int beta,
          * passed pawn push extension
          */
 
-        if (TYPE(p->piece[M_FROM(move)]) == Pawn && nn_phase_index(p) < 2) {
+        if (TYPE(p->piece[M_FROM(move)]) == Pawn && nn_phase_index(p) < 3) {
             int to = M_TO(move);
 
             if (((p->turn == White && to >= a7) ||
@@ -1012,6 +1009,10 @@ static int search_negascout(SearchData *sd, const int alpha, const int beta,
             dbase_undo_move(p, move);
             continue;
         }
+
+#ifdef FORENSICS
+        moves_tried++;
+#endif
 
         if (!(move & M_TACTICAL)) {
             heap_append(sd->non_tactical_moves_heap, move);
@@ -1137,8 +1138,23 @@ EXIT:
         sd->pv_save[sd->ply] = bestm;
     }
 
-    next_leave_node(sd);
     return best;
+}
+
+/*
+ * Small wrapper around search_negascout_internal() that handles the
+ * SearchData bookkeeping so internal iterative deepening or null move
+ * researches don't mix up search history dependent data.
+ */
+static int search_negascout(SearchData *sd, const int alpha, const int beta,
+                            const int depth, int node_type) {
+    next_enter_node(sd);
+
+    int result = search_negascout_internal(sd, alpha, beta, depth, node_type);
+
+    next_leave_node(sd);
+
+    return result;
 }
 
 /**
@@ -1233,7 +1249,7 @@ static void search_init(SearchData *sd) {
     sd->ply = 0;
     sd->nodes_cnt = sd->qnodes_cnt = sd->check_nodes_cnt = 0;
     RCExt = ChkExt = DiscExt = DblExt = SingExt = PPExt = ZZExt = 0;
-    NMTry = NMCut = 0;
+    NMTry = NMCut = DepthReds = 0;
     PrintOK = (SearchMode == Analyzing) ? true : false;
     DoneAtRoot = false;
     EGTBProbe = EGTBProbeSucc = 0;
@@ -1350,6 +1366,7 @@ static void *search_iterate_int(void *x) {
                 tmp = -search_quies(sd, -beta, -alpha, 0);
             }
             dbase_undo_move(p, move);
+
             if (AbortSearch)
                 goto final;
 
@@ -1638,10 +1655,13 @@ final:
               utils_format_count(PPExt, buf6, sizeof(buf6)),
               utils_format_count(ZZExt, buf7, sizeof(buf7)));
 
-        print(2, "Selectivity: Null Move: %s / %s = %d %%\n",
+        print(2,
+              "Selectivity: Null Move: %s / %s = %d %%\n"
+              "             Reductions: %s\n",
               utils_format_count(NMCut, buf1, sizeof(buf1)),
               utils_format_count(NMTry, buf2, sizeof(buf2)),
-              utils_percentage(NMCut, NMTry));
+              utils_percentage(NMCut, NMTry),
+              utils_format_count(DepthReds, buf3, sizeof(buf3)));
 
         print(2, "Hashing: Trans: %s/%s = %d %%  Eval: %s/%s = %d %%\n",
               utils_format_count(HHit, buf1, sizeof(buf1)),

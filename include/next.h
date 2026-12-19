@@ -109,6 +109,7 @@ extern const char *search_phase_names[];
 SearchData *next_create_data(Position *);
 void next_free_data(SearchData *);
 void next_enter_node(SearchData *);
+void next_reset_node(SearchData *);
 void next_leave_node(SearchData *);
 void next_update_history(SearchData *, int, int);
 int next_move(SearchData *);
