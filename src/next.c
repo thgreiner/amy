@@ -61,7 +61,8 @@ const char *search_phase_names[] = {
     "HistoryMoves",
     "Done",
     "GenerateQChecks",
-    "QChecks"};
+    "QChecks"
+};
 // clang-format on
 
 SearchData *next_create_data(Position *p) {
@@ -122,6 +123,9 @@ void next_reset_node(SearchData *sd) {
 
     st->st_phase = HashMove;
     st->st_generated = 0;
+
+    heap_reset_section(sd->moves_heap);
+    heap_reset_section(sd->non_tactical_moves_heap);
 }
 
 void next_leave_node(SearchData *sd) {

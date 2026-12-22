@@ -99,6 +99,10 @@ static inline void heap_pop_section(heap_t heap) {
     heap->current_section--;
 }
 
+static inline void heap_reset_section(heap_t heap) {
+    heap->current_section->end = heap->current_section->start;
+}
+
 heap_t heap_allocate(void);
 void heap_free(heap_t heap);
 

@@ -899,7 +899,7 @@ static int search_negascout_internal(SearchData *sd, const int alpha,
     if (depth > 3 * OnePly && ((alpha + 1) != beta) &&
         st->st_hashmove != M_NULL && !dbase_legal_move(p, st->st_hashmove)) {
         search_negascout_internal(sd, alpha, beta, depth / 2, PVNode);
-        st->st_hashmove = sd->pv_save[sd->ply + 1];
+        st->st_hashmove = sd->pv_save[sd->ply];
 
         next_reset_node(sd);
     }
